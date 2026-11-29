@@ -147,6 +147,14 @@ export class AppUI {
 			s.wakeFoam = app.wake.foamGain.value;
 			boat.addSlider( { label: '尾浪高度', object: s, key: 'wakeHeight', min: 0, max: 2, step: 0.01, onChange: ( v ) => { app.wake.amplitude.value = v; } } );
 			boat.addSlider( { label: '尾浪泡沫', object: s, key: 'wakeFoam', min: 0, max: 1.5, step: 0.01, onChange: ( v ) => { app.wake.foamGain.value = v; } } );
+			if ( app.waterMaterial?.params?.bioluminescence ) {
+
+				s.bioluminescence = app.waterMaterial.params.bioluminescence.value;
+				boat.addSlider( { label: '夜间蓝眼泪', object: s, key: 'bioluminescence', min: 0, max: 2, step: 0.05,
+					tooltip: '夜幕降临后，船尾浪、海滩碎浪与鲸鱼拍水处激发的幽蓝海洋荧光强度。设为 0 关闭。',
+					onChange: ( v ) => { app.waterMaterial.params.bioluminescence.value = v; } } );
+
+			}
 
 		}
 		if ( app.caustics ) {

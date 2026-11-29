@@ -551,6 +551,7 @@ export class Player {
 
 		const b = this.boat;
 		b.driven = false;
+		b.cruiseActive = false;
 		b.throttle = 0;
 		this.mode = 'deck';
 		if ( b.model.helmExit ) this.deckPos.copy( b.model.helmExit );
@@ -582,6 +583,7 @@ export class Player {
 		if ( b.capsized ) side = 1;
 		const wasDriving = b.driven || this.mode === 'boat';
 		b.driven = false;
+		b.cruiseActive = false;
 		b.throttle = 0;
 		// the exit point closest to something walkable (pier deck / sand)
 		const best = side ? null : this.ashoreTarget( target?.ep );
@@ -839,6 +841,7 @@ export class Player {
 
 		}
 
+		if ( inp.hit( 'KeyK' ) && ! this.busy ) this.onAnchorToggle?.();
 		if ( nearHelm ) {
 
 			this.prompt = { key: 'E', text: '掌舵' };
@@ -916,6 +919,14 @@ export class Player {
 
 		}
 		if ( inp.hit( 'KeyV' ) ) this.setCameraMode( this.camMode === 'first' ? 'third' : 'first' );
+		if ( inp.hit( 'KeyC' ) && b.setCruise ) {
+
+			const on = b.setCruise( ! b.cruiseActive );
+			this.onCruiseChange?.( on );
+
+		}
+		if ( inp.hit( 'KeyK' ) ) this.onAnchorToggle?.();
+		if ( inp.hit( 'Space' ) ) this.onBoatHorn?.();
 		const look = inp.consumeLook( dt, this.camMode === 'third' ? 0.003 : 0.0022 );
 		const wheel = inp.consumeWheel();
 
@@ -932,8 +943,28 @@ export class Player {
 		let steer = 0;
 		if ( inp.down( 'KeyA' ) ) steer += 1;
 		if ( inp.down( 'KeyD' ) ) steer -= 1;
+		if ( ( throttle !== 0 || steer !== 0 ) && b.cruiseActive ) {
+
+			b.setCruise( false );
+			this.onCruiseChange?.( false );
+
+		}
+		if ( throttle !== 0 && b.anchored ) {
+
+			b.anchored = false;
+			this.onAnchorAutoRaise?.();
+
+		}
+		if ( b.cruiseActive ) {
+
+			throttle = b.cruiseThrottle ?? 0.62;
+			const err = Math.atan2( Math.sin( b.cruiseHeading - b.getYaw() ), Math.cos( b.cruiseHeading - b.getYaw() ) );
+			steer = THREE.MathUtils.clamp( err * 1.4 - ( b.angular?.y || 0 ) * 0.6, - 0.75, 0.75 );
+
+		}
 		b.setInput( throttle, steer, dt );
-		this.prompt = { key: 'E', text: '离开船舵   ·   V 切换视角' };
+		const tag = b.cruiseActive ? '巡航中 · ' : b.anchored ? '已抛锚 · ' : '';
+		this.prompt = { key: 'E', text: `${ tag }离开船舵 · C 巡航 · K ${ b.anchored ? '起锚' : '抛锚' } · 空格 雾笛 · V 视角` };
 
 		// keep the player attached (for audio / queries)
 		b.toWorld( b.model.helmEye, this.position );

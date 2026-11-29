@@ -119,6 +119,11 @@ export class BoatController {
 		this._uprightTime = 0;
 		this.moored = true;
 		this.mooring = { anchor: this.dock.position.clone(), heading: this.dock.heading };
+		this.anchored = false;
+		this.anchorPos = new THREE.Vector3();
+		this.cruiseActive = false;
+		this.cruiseHeading = this.dock.heading;
+		this.cruiseThrottle = 0.62;
 
 		const n = this.samples.length;
 		this.waterH = new Float32Array( n ); // latest read-back
@@ -452,6 +457,24 @@ export class BoatController {
 			dy = Math.atan2( Math.sin( dy ), Math.cos( dy ) );
 			T.y += ( dy * 60000 - this.angular.y * 30000 ) * this.pitchDampingScale;
 
+		} else if ( this.anchored && ! this.moored ) {
+
+			// offshore sea anchor: gentle chain swing within 1.5 m, elastic pull + drift damping beyond
+			const dx = this.anchorPos.x - this.position.x, dz = this.anchorPos.z - this.position.z;
+			const dist = Math.hypot( dx, dz );
+			if ( dist > 1.5 ) {
+
+				const stretch = Math.min( dist - 1.5, 14 );
+				const k = 1600 * this.forceScale;
+				F.x += ( dx / dist ) * stretch * k;
+				F.z += ( dz / dist ) * stretch * k;
+
+			}
+			const c = 2800 * this.forceScale;
+			F.x -= this.velocity.x * c;
+			F.z -= this.velocity.z * c;
+			T.y -= this.angular.y * 14000 * this.pitchDampingScale;
+
 		}
 
 		// ---- grounding on terrain + contact with pier piles
@@ -490,6 +513,41 @@ export class BoatController {
 
 	}
 
+	setCruise( on ) {
+
+		if ( ! on || this.capsized ) {
+
+			this.cruiseActive = false;
+			return false;
+
+		}
+		this.anchored = false;
+		this.moored = false;
+		this.cruiseHeading = this.getYaw();
+		this.cruiseActive = true;
+		return true;
+
+	}
+
+	toggleAnchor( depth = null ) {
+
+		if ( this.anchored ) {
+
+			this.anchored = false;
+			return { anchored: false };
+
+		}
+		if ( this.capsized ) return { anchored: false, reason: 'capsized' };
+		const d = depth ?? Math.max( 0, - ( this.terrain?.heightAt?.( this.position.x, this.position.z ) ?? - 10 ) );
+		if ( d > 70 ) return { anchored: false, reason: 'tooDeep', depth: d };
+		this.cruiseActive = false;
+		this.moored = false;
+		this.anchorPos.set( this.position.x, 0, this.position.z );
+		this.anchored = true;
+		return { anchored: true, depth: d };
+
+	}
+
 	// back to the berth, at rest (safety net if the integration ever blows up)
 	reset() {
 
@@ -503,6 +561,8 @@ export class BoatController {
 		this.speed = this.forwardSpeed = this.slam = this.wetFraction = 0;
 		this.driven = false;
 		this.capsized = false;
+		this.anchored = false;
+		this.cruiseActive = false;
 		this._capsizeTime = this._uprightTime = this._acc = this._age = 0;
 		this.moored = true;
 		this.mooring.anchor.copy( this.dock.position );

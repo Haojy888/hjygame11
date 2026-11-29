@@ -436,6 +436,137 @@ export class SoundScape {
 
 	}
 
+	// Synthesised marine brass foghorn (dual detuned brass harmonics + sea-surface echo)
+	boatHorn() {
+
+		if ( ! this.enabled || ! this.boatSum ) return false;
+		const c = this.ctx, now = c.currentTime;
+		if ( this._hornAt && now - this._hornAt < 2.2 ) return false;
+		this._hornAt = now;
+		const dur = 1.45;
+		const lp = c.createBiquadFilter();
+		lp.type = 'lowpass';
+		lp.frequency.setValueAtTime( 520, now );
+		lp.frequency.linearRampToValueAtTime( 760, now + 0.25 );
+		lp.frequency.exponentialRampToValueAtTime( 410, now + dur );
+		lp.Q.value = 1.8;
+		const env = c.createGain();
+		env.gain.setValueAtTime( 0.0001, now );
+		env.gain.linearRampToValueAtTime( 0.16, now + 0.12 );
+		env.gain.setValueAtTime( 0.145, now + dur - 0.28 );
+		env.gain.exponentialRampToValueAtTime( 0.0001, now + dur + 0.35 );
+		lp.connect( env ).connect( this.boatSum );
+
+		// subtle open-water echo tail
+		const echoDelay = c.createDelay( 1.0 );
+		echoDelay.delayTime.value = 0.52;
+		const echoGain = c.createGain();
+		echoGain.gain.value = 0.24;
+		const echoLP = c.createBiquadFilter();
+		echoLP.type = 'lowpass';
+		echoLP.frequency.value = 380;
+		env.connect( echoDelay ).connect( echoLP ).connect( echoGain ).connect( this.above );
+
+		// D3 + F#3 warm maritime twin horn
+		for ( const [ freq, type, level ] of [ [ 146.8, 'sawtooth', 0.45 ], [ 147.6, 'triangle', 0.4 ], [ 185.0, 'sawtooth', 0.3 ], [ 293.6, 'triangle', 0.14 ] ] ) {
+
+			const osc = c.createOscillator();
+			const g = c.createGain();
+			osc.type = type;
+			osc.frequency.setValueAtTime( freq * 0.96, now );
+			osc.frequency.exponentialRampToValueAtTime( freq, now + 0.12 );
+			osc.frequency.setValueAtTime( freq, now + dur - 0.2 );
+			osc.frequency.exponentialRampToValueAtTime( freq * 0.97, now + dur + 0.25 );
+			g.gain.value = level;
+			osc.connect( g ).connect( lp );
+			osc.start( now );
+			osc.stop( now + dur + 0.4 );
+
+		}
+		setTimeout( () => {
+
+			try { lp.disconnect(); env.disconnect(); echoDelay.disconnect(); echoLP.disconnect(); echoGain.disconnect(); } catch { /* ignore */ }
+
+		}, 2600 );
+		return true;
+
+	}
+
+	// Ecological answer to the ship's foghorn: nearby whale calls back or coastal gulls reply
+	hornEcho( { whalePos = null, nearShore = false } = {} ) {
+
+		if ( ! this.enabled ) return;
+		const now = this.ctx.currentTime;
+		if ( whalePos ) {
+
+			this._want( 'whale_blow' );
+			this._shotAt( 'whale_blow', 'whale', whalePos.x, ( whalePos.y || 0 ) + 1.5, whalePos.z, MIX.whaleBlow + 2, 0.64 + Math.random() * 0.08, now + 1.55, 16, 0.7 );
+			return;
+
+		}
+		if ( nearShore && this.env.day > 0.3 && this.env.u < 0.5 ) {
+
+			this._want( 'gull' );
+			setTimeout( () => { if ( this.enabled ) this._gull(); }, 700 );
+			setTimeout( () => { if ( this.enabled ) this._gull(); }, 1350 );
+
+		}
+
+	}
+
+	// Metallic chain clink when dropping / raising the sea anchor
+	anchorSound( dropped = true ) {
+
+		if ( ! this.enabled || ! this.boatSum ) return;
+		const c = this.ctx, now = c.currentTime;
+		const clinks = dropped ? 6 : 4;
+		for ( let i = 0; i < clinks; i ++ ) {
+
+			const t = now + i * ( dropped ? 0.065 : 0.11 );
+			const osc = c.createOscillator();
+			const bp = c.createBiquadFilter();
+			const g = c.createGain();
+			osc.type = 'triangle';
+			osc.frequency.setValueAtTime( ( dropped ? 540 : 680 ) + i * ( dropped ? - 35 : 42 ) + Math.random() * 60, t );
+			bp.type = 'bandpass';
+			bp.frequency.value = 1100;
+			bp.Q.value = 3.2;
+			g.gain.setValueAtTime( 0.0001, t );
+			g.gain.linearRampToValueAtTime( 0.075, t + 0.008 );
+			g.gain.exponentialRampToValueAtTime( 0.0001, t + 0.09 );
+			osc.connect( bp ).connect( g ).connect( this.boatSum );
+			osc.start( t );
+			osc.stop( t + 0.11 );
+
+		}
+		if ( dropped ) this._shot( 'splash', 'splash', this.boatSum, MIX.splashSoft + 3, 0.82, now + 0.38 );
+
+	}
+
+	// Soft harmonic chime for Perfect Strike or discovering a drift bottle
+	chime( kind = 'strike' ) {
+
+		if ( ! this.enabled || ! this.near ) return;
+		const c = this.ctx, now = c.currentTime;
+		const notes = kind === 'bottle' ? [ 523.25, 659.25, 783.99 ] : [ 587.33, 880.0 ];
+		notes.forEach( ( freq, i ) => {
+
+			const t = now + i * 0.07;
+			const osc = c.createOscillator();
+			const g = c.createGain();
+			osc.type = 'sine';
+			osc.frequency.setValueAtTime( freq, t );
+			g.gain.setValueAtTime( 0.0001, t );
+			g.gain.linearRampToValueAtTime( 0.055, t + 0.015 );
+			g.gain.exponentialRampToValueAtTime( 0.0001, t + ( kind === 'bottle' ? 0.55 : 0.28 ) );
+			osc.connect( g ).connect( this.near );
+			osc.start( t );
+			osc.stop( t + 0.6 );
+
+		} );
+
+	}
+
 	// continuous reel sounds, every frame: crankRate (crank turns / s: the gear ticking follows it),
 	// dragSpeed (m/s of line a fish takes against the drag), tension (0..1+, the line creaks near 1)
 	rodLoop( crankRate, dragSpeed, tension ) {

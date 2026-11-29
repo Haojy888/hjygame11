@@ -76,6 +76,7 @@ export class WaterMaterial extends Material {
 				waterRoughness: [ 'f32', 0.035 ],
 				reflectionStrength: [ 'f32', 1.0 ],
 				ssr: [ 'f32', 1 ], // screen-space reflections on/off
+				bioluminescence: [ 'f32', 1.0 ], // nocturnal sea sparkle intensity ("蓝眼泪")
 				debugMode: [ 'i32', 0 ],
 				hullActive: [ 'f32', 0 ],
 			},
@@ -102,6 +103,7 @@ export class WaterMaterial extends Material {
 			roughness: U.waterRoughness,
 			reflectionStrength: U.reflectionStrength,
 			ssr: U.ssr,
+			bioluminescence: U.bioluminescence,
 		};
 		this.debugMode = U.debugMode;
 
@@ -534,7 +536,22 @@ ${ SF ? '		let foamLit = surfFoamLight( surf.foamInfo, N, L, V, sunLight, pos );
 		// a thin bright rim just behind the edge: the rounded bead catches the sky
 		let rim = smoothstep( 0.0, 0.025, frontD ) * smoothstep( 0.1, 0.035, frontD ) * uprush;
 		let water = mix( transmitted, reflCol, F ) + sunSpec + skyRefl * ( 0.22 * rim );
-		let shaded = mix( water, foamCol + sunSpec * 0.05, sat( foam ) );
+		var shaded = mix( water, foamCol + sunSpec * 0.05, sat( foam ) );
+		// nocturnal bioluminescence ("蓝眼泪" / Noctiluca): agitated wakes, breaking surf and whale splashes
+		// emit a cyan-blue sparkle at night (zero cost and zero change during daytime)
+		let bioNight = smoothstep( 0.15, 0.78, frame.night ) * mat.bioluminescence;
+		if ( bioNight > 0.001 ) {
+			let agitate = sat( foam * 1.35 + aer * 1.45 + whaleW.x * 1.6 + edgeFoam * 1.8 );
+			if ( agitate > 0.02 ) {
+				let p1 = perlin2( pos.xz * 2.4 + vec2f( frame.time * 0.35, - frame.time * 0.28 ) );
+				let p2 = perlin2( pos.xz * 7.8 + vec2f( - frame.time * 0.85, frame.time * 0.62 ) );
+				let sparkle = smoothstep( 0.05, 0.78, p2 * 0.65 + p1 * 0.35 + 0.35 );
+				let shimmer = 0.55 + 0.45 * sin( frame.time * 2.3 + p1 * 6.0 );
+				let bioFade = smoothstep( 260.0, 22.0, dist );
+				let bioCol = mix( vec3f( 0.03, 0.42, 0.96 ), vec3f( 0.16, 0.92, 1.0 ), sparkle );
+				shaded += bioCol * ( ( agitate * agitate * 0.45 + agitate * sparkle * 0.95 ) * shimmer * bioNight * bioFade * 0.55 );
+			}
+		}
 		// fade into the sand right at the leading edge (anti-aliased by the film thickness)
 		let edgeAA = smoothstep( 0.0, max( fwidth( thickness ) * 1.5, 0.004 ), thickness );
 		// contact shadow: the sand just ahead of the advancing edge is darkened (the bead's
@@ -583,7 +600,8 @@ ${ SF ? '		let foamLit = surfFoamLight( surf.foamInfo, N, L, V, sunLight, pos );
 		let transmittedU = select( skyT, objCol, hasObj );
 
 		let foamUnder = ( frame.skyIrradiance + sunLight * 0.5 ) * 0.25;
-		outCol = mix( transmittedU * ( 1.0 - F ) + deepCol * F, foamUnder, sat( foam ) * 0.7 );
+		let bioUnder = smoothstep( 0.15, 0.78, frame.night ) * mat.bioluminescence * sat( foam + whaleW.x ) * 0.18 * smoothstep( 90.0, 8.0, dist );
+		outCol = mix( transmittedU * ( 1.0 - F ) + deepCol * F, foamUnder, sat( foam ) * 0.7 ) + vec3f( 0.05, 0.58, 1.0 ) * bioUnder;
 
 	}
 

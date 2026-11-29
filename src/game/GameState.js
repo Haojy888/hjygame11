@@ -13,6 +13,7 @@ import { NIGHT_TRAIL, freshSecrets, normalizeSecrets } from './Secrets.js';
 import { freshLandmarks, normalizeLandmarks, freshLighthouseLog, normalizeLighthouseLog, SPYGLASS_TARGETS } from './ExplorationLandmarks.js';
 import { BAITS, BAIT_IDS, MAX_BAIT_STOCK, freshBaits, normalizeBaits, hasBait } from './Baits.js';
 import { BOUNTY_MAP, freshBounties, normalizeBounties, rotatingBounties, matchesBounty } from './Bounties.js';
+import { DRIFT_BOTTLE_MAP, DRIFT_BOTTLE_IDS, DRIFT_BOTTLE_BONUS, freshDriftBottles, normalizeDriftBottles } from './DriftBottles.js';
 
 const SAVE_KEY = 'tidewater.save.v1';
 
@@ -48,6 +49,7 @@ export class GameState {
 		this.lighthouseLog = freshLighthouseLog();
 		this.baits = freshBaits();
 		this.bounties = freshBounties();
+		this.driftBottles = freshDriftBottles();
 		this.listeners = new Set();
 
 	}
@@ -547,6 +549,43 @@ export class GameState {
 
 	}
 
+	// ---- floating drift bottles
+	collectDriftBottle( id ) {
+
+		if ( ! Object.hasOwn( DRIFT_BOTTLE_MAP, id ) ) return null;
+		if ( this.driftBottles.found.includes( id ) ) return null;
+		const bottle = DRIFT_BOTTLE_MAP[ id ];
+		const prevMoney = this.money, prev = structuredClone( this.driftBottles );
+		this.driftBottles.found.push( id );
+		let bonus = 0, completed = false;
+		this.money += bottle.reward;
+		if ( this.driftBottles.found.length === DRIFT_BOTTLE_IDS.length && ! this.driftBottles.rewarded ) {
+
+			this.driftBottles.rewarded = true;
+			bonus = DRIFT_BOTTLE_BONUS;
+			completed = true;
+			this.money += bonus;
+
+		}
+		if ( ! this.save() ) {
+
+			this.money = prevMoney;
+			this.driftBottles = prev;
+			return null;
+
+		}
+		this.emit();
+		return {
+			bottle,
+			reward: bottle.reward,
+			bonus,
+			completed,
+			totalFound: this.driftBottles.found.length,
+			total: DRIFT_BOTTLE_IDS.length,
+		};
+
+	}
+
 	// ---- baits & lures
 	get equippedBait() {
 
@@ -717,7 +756,7 @@ export class GameState {
 
 	toJSON() {
 
-		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks, lighthouseLog: this.lighthouseLog, baits: this.baits, bounties: this.bounties };
+		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks, lighthouseLog: this.lighthouseLog, baits: this.baits, bounties: this.bounties, driftBottles: this.driftBottles };
 
 	}
 
@@ -756,6 +795,7 @@ export class GameState {
 		this.lighthouseLog = normalizeLighthouseLog( d.lighthouseLog );
 		this.baits = normalizeBaits( d.baits );
 		this.bounties = normalizeBounties( d.bounties );
+		this.driftBottles = normalizeDriftBottles( d.driftBottles );
 		if ( ! Object.hasOwn( FIELD_SUBJECTS, this.voyage.photo ) || ! this.fieldPhotos[ this.voyage.photo ] ) this.voyage.photo = 'none';
 		for ( const chapter of CHAPTERS ) if ( this.orderIndex >= chapter.end ) this.awardChapter( chapter );
 		this._nextId = Math.max( d.nextId | 0, ...this.inventory.map( ( f ) => f.id + 1 ), 1 );
@@ -814,6 +854,7 @@ export class GameState {
 		this.lighthouseLog = freshLighthouseLog();
 		this.baits = freshBaits();
 		this.bounties = freshBounties();
+		this.driftBottles = freshDriftBottles();
 		this.save();
 		this.emit();
 

@@ -135,8 +135,39 @@ fn skyStars( dir: vec3f ) -> vec3f {
 	let star = col * ( psf * flux * vis * tw * 0.0075 );
 	// diffuse glow of the Milky Way
 	let glow = vec3f( 0.55, 0.6, 0.75 ) * ( band * dark * 0.0035 );
-	// atmospheric extinction toward the horizon
-	return ( star + glow ) * skyParams.starIntensity * smoothstep( 0.0, 0.2, dir.y );
+	// atmospheric extinction toward the horizon + occasional shooting star on clear nights
+	return ( star + glow ) * skyParams.starIntensity * smoothstep( 0.0, 0.2, dir.y ) + skyMeteor( dir );
+}
+
+// Occasional shooting star across clear night skies (one brief meteor every ~22 s)
+fn skyMeteor( dir: vec3f ) -> vec3f {
+	let period = 22.0;
+	let slot = floor( frame.time / period );
+	let localT = fract( frame.time / period ) * period;
+	let dur = 1.15;
+	let clearNight = smoothstep( 0.25, 0.85, skyParams.starIntensity ) * ( 1.0 - smoothstep( 0.2, 0.55, skyParams.overcast ) );
+	if ( localT > dur || clearNight < 0.01 || dir.y < 0.06 ) { return vec3f( 0.0 ); }
+	let h0 = skyHash13( vec3f( slot, 11.7, 3.1 ) );
+	let h1 = skyHash13( vec3f( slot, 27.3, 9.4 ) );
+	let h2 = skyHash13( vec3f( slot, 43.1, 17.8 ) );
+	let az = h0 * 6.2831853;
+	let el = 0.38 + h1 * 0.55;
+	let startDir = normalize( vec3f( cos( az ) * cos( el ), sin( el ), sin( az ) * cos( el ) ) );
+	let side = normalize( cross( vec3f( 0.0, 1.0, 0.0 ), startDir ) );
+	let down = normalize( cross( startDir, side ) );
+	let tangent = normalize( side * ( h2 * 1.4 - 0.7 ) + down * ( 0.65 + h1 * 0.35 ) );
+	let prog = localT / dur;
+	let headS = prog * 0.26;
+	let tailLen = 0.075 * ( 0.4 + 0.6 * sin( prog * 3.1415926 ) );
+	let delta = dir - startDir;
+	let along = dot( delta, tangent );
+	let perp = length( delta - tangent * along );
+	let behind = headS - along;
+	let inSeg = smoothstep( -0.002, 0.003, behind ) * smoothstep( tailLen, 0.0, behind );
+	let env = sin( prog * 3.1415926 );
+	let core = exp( - ( perp * perp ) / 0.0000022 ) * inSeg * env;
+	let col = mix( vec3f( 0.72, 0.88, 1.0 ), vec3f( 1.0, 0.96, 0.85 ), smoothstep( tailLen, 0.0, behind ) );
+	return col * ( core * 3.2 * clearNight * smoothstep( 0.06, 0.22, dir.y ) );
 }
 
 fn skyMoon( dir: vec3f ) -> vec3f {

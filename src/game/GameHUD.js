@@ -14,6 +14,7 @@ import { BOATS } from './Boats.js';
 import { BoatWorkshop, WORKSHOP_CSS } from './BoatWorkshop.js';
 import { SECRET_SITES, secretHint } from './Secrets.js';
 import { SPYGLASS_TARGETS, SPYGLASS_TARGET_IDS, KEEPER_EPILOGUE, isLighthouseKeeperComplete } from './ExplorationLandmarks.js';
+import { DRIFT_BOTTLES, DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
 
 function secretsStatusText( game ) {
 
@@ -358,7 +359,7 @@ export class GameHUD {
 		style.textContent = CSS;
 		document.head.append( style );
 
-		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-bait-gauge"><span>鱼饵</span><b class="gm-bait-name">通用虾饵</b><span class="gm-bait-count">无限</span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span><span class="gm-sonar-extra"></span></span>` );
+		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-streak"><span>连钓</span><b class="gm-streak-val">×2</b></span><span class="gm-gauge gm-bait-gauge"><span>鱼饵</span><b class="gm-bait-name">通用虾饵</b><span class="gm-bait-count">无限</span></span><span class="gm-gauge gm-helm"><span>航海</span><b class="gm-helm-spd">0.0 kn</b><span class="gm-helm-hdg">北 0°</span><span class="gm-helm-tag"></span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span><span class="gm-sonar-extra"></span></span>` );
 		this.fuelEl = this.purse.querySelector( '.gm-fuel' );
 		this.fuelBar = this.purse.querySelector( '.gm-fuel-bar > span' );
 		this.fuelL = this.purse.querySelector( '.gm-fuel-l' );
@@ -366,6 +367,12 @@ export class GameHUD {
 		this.sonarD = this.purse.querySelector( '.gm-sonar-d' );
 		this.sonarDots = this.purse.querySelector( '.gm-sonar-dots' );
 		this.sonarExtra = this.purse.querySelector( '.gm-sonar-extra' );
+		this.helmEl = this.purse.querySelector( '.gm-helm' );
+		this.helmSpd = this.purse.querySelector( '.gm-helm-spd' );
+		this.helmHdg = this.purse.querySelector( '.gm-helm-hdg' );
+		this.helmTag = this.purse.querySelector( '.gm-helm-tag' );
+		this.streakEl = this.purse.querySelector( '.gm-streak' );
+		this.streakVal = this.purse.querySelector( '.gm-streak-val' );
 		this.baitEl = this.purse.querySelector( '.gm-bait-gauge' );
 		this.baitName = this.purse.querySelector( '.gm-bait-name' );
 		this.baitCount = this.purse.querySelector( '.gm-bait-count' );
@@ -750,7 +757,7 @@ export class GameHUD {
 	}
 
 	// per frame
-	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, bait = null, rescue = null } ) {
+	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, bait = null, helm = null, streak = 0, rescue = null } ) {
 
 		if ( this.catchOpen ) this.catchCard.classList.toggle( 'is-loading', !! this.portrait?.loading );
 		if ( this.invOpen && this.game.secrets ) {
@@ -777,6 +784,35 @@ export class GameHUD {
 
 		}
 
+		if ( this.streakEl ) {
+
+			const on = streak >= 2;
+			this.streakEl.classList.toggle( 'is-on', on );
+			if ( on && this.streakVal ) {
+
+				const bonus = streak >= 5 ? ' +15%' : streak >= 3 ? ' +8%' : '';
+				const label = `×${ streak }${ bonus }`;
+				if ( this.streakVal.textContent !== label ) this.streakVal.textContent = label;
+
+			}
+
+		}
+		if ( this.helmEl ) {
+
+			this.helmEl.classList.toggle( 'is-on', !! helm );
+			if ( helm ) {
+
+				const spd = `${ helm.knots.toFixed( 1 ) } kn`;
+				if ( this.helmSpd && this.helmSpd.textContent !== spd ) this.helmSpd.textContent = spd;
+				const dirs = [ '北', '东北', '东', '东南', '南', '西南', '西', '西北' ];
+				const hdg = `${ dirs[ Math.round( helm.heading / 45 ) % 8 ] } ${ helm.heading }°`;
+				if ( this.helmHdg && this.helmHdg.textContent !== hdg ) this.helmHdg.textContent = hdg;
+				const tag = helm.cruise ? '· 巡航' : helm.anchored ? '· 锚泊' : '';
+				if ( this.helmTag && this.helmTag.textContent !== tag ) this.helmTag.textContent = tag;
+
+			}
+
+		}
 		// boat instruments in the purse: fuel while aboard, the fish finder when fitted, active bait when rod is out
 		if ( this.baitEl ) {
 
@@ -878,6 +914,11 @@ export class GameHUD {
 		else if ( info.record ) note = `<div class="gm-catch-note">原纪录 <b>${ info.prevBestKg.toFixed( 2 ) } kg</b> · ${ info.prevBestCm } cm，刷新了 ${ ( info.kg - info.prevBestKg ).toFixed( 2 ) } kg！</div>`;
 		else if ( info.newSpecies ) note = '<div class="gm-catch-note">鱼类图鉴新增一个鱼种。</div>';
 		else note = `<div class="gm-catch-note">个人最佳：${ info.prevBestKg.toFixed( 2 ) } kg · ${ info.prevBestCm } cm</div>`;
+		const bonuses = [
+			info.perfectStrike ? '★ 精准刺鱼' : '',
+			info.streak >= 3 ? `连钓手感 ×${ info.streak }（鱼价 +${ info.streak >= 5 ? 15 : 8 }%）` : '',
+		].filter( Boolean );
+		if ( bonuses.length ) note += `<div class="gm-catch-note">${ bonuses.join( ' · ' ) }</div>`;
 		// splash burst around the fish as it lands in view
 		let drops = '';
 		for ( let i = 0; i < 26; i ++ ) {
@@ -952,6 +993,23 @@ export class GameHUD {
 			? ( view.targetSpotted ? `✓ ${ view.target.name }（已标记 · 坐标已写入地图）` : `◎ 发现目标：${ view.target.name } · 按 G 标记坐标并记入守塔人手记` )
 			: '扫视远海、航道浮标与鲸影海域以发现可标记目标';
 		if ( this.spyglassTarget && this.spyglassTarget.textContent !== tgt ) this.spyglassTarget.textContent = tgt;
+
+	}
+
+	driftBottlesMarkup() {
+
+		const s = this.game.state?.driftBottles;
+		if ( ! s ) return '';
+		const found = new Set( s.found || [] );
+		const complete = found.size === DRIFT_BOTTLES.length;
+		const rows = DRIFT_BOTTLES.map( ( b ) => {
+
+			if ( ! found.has( b.id ) ) return `<article class="gm-story-entry"><b>未拾取 · ${ b.zone }</b><p>海面上漂浮着一只带海玻微光的软木塞瓶，靠近按 G 捞起阅读。</p></article>`;
+			return `<article class="gm-story-entry"><b>${ b.title } · ${ b.author }</b><p>${ b.letter }</p><div class="gm-order-hint">航海小贴士：${ b.hint }</div></article>`;
+
+		} ).join( '' );
+		return `<details class="gm-journey gm-story-journal gm-drift-bottles"><summary>漂流瓶信笺 · ${ found.size } / ${ DRIFT_BOTTLES.length }${ complete ? ` · 称号「${ DRIFT_BOTTLE_TITLE }」` : '' }</summary>
+			<div class="gm-order-hint">港湾、珊瑚礁与远海航道共漂浮着 ${ DRIFT_BOTTLES.length } 只玻璃漂流瓶（夜间会泛起微光），靠近按 G 拾取可获打捞金币与海岸秘闻。</div>${ rows }</details>`;
 
 	}
 
@@ -1179,6 +1237,7 @@ export class GameHUD {
 					${ this.storyJournalMarkup() }
 					${ this.seaJournalMarkup() }
 					${ this.secretsMarkup() }
+					${ this.driftBottlesMarkup() }
 					${ this.landmarksMarkup() }
 					${ this.expeditionMarkup() }
 					${ this.marineSurveyMarkup() }

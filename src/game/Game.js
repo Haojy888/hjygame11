@@ -27,6 +27,8 @@ import { VoyageController } from './VoyageController.js';
 import { SecretsController } from './SecretsController.js';
 import { LandmarksController } from './LandmarksController.js';
 import { surveyDestination, surveyTitles } from './MarineSurvey.js';
+import { DriftBottleWorld } from '../world/DriftBottleWorld.js';
+import { DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
 
 // how long the catch card stays up unless dismissed (ms)
 const CATCH_CARD_MS = 9000;
@@ -70,7 +72,23 @@ export class Game {
 		this.voyage = new VoyageController( this );
 		this.secrets = new SecretsController( this );
 		this.landmarks = new LandmarksController( this );
+		this.driftBottles = new DriftBottleWorld( { scene: app.scene } );
+		this._driftT = 0;
+		this.catchStreak = 0;
 		this._caveVisits = 0;
+		if ( app.player ) {
+
+			app.player.onCruiseChange = ( on ) => this.toast( on ? '定速保向巡航已开启 · 轻触 WASD 或再按 C 解除' : '巡航已解除', 2200 );
+			app.player.onAnchorToggle = () => this.toggleAnchor();
+			app.player.onAnchorAutoRaise = () => {
+
+				this.app.audio?.anchorSound?.( false );
+				this.toast( '推进起航 · 海锚已自动收回', 2000 );
+
+			};
+			app.player.onBoatHorn = () => this.soundHorn();
+
+		}
 		this.hud = null;
 		this.fight = null; // CatchMinigame while a fish is on
 		this.bite = null; // { phase: 'wait' | 'nibble' | 'take', t, nibbles, species, kg }
@@ -209,6 +227,88 @@ export class Game {
 		const boatNote = s.boatChanged ? ' · 船型已变更，请刷新页面以切换船体模型' : '';
 		this.toast( `存档已导入 · 金币 $${ s.money } · 图鉴 ${ s.fishSpecies } 种 · 照片 ${ s.photos } 张${ boatNote }`, 5500 );
 		return res;
+
+	}
+
+	toggleAnchor() {
+
+		const app = this.app, b = app?.boatCtl;
+		if ( ! b?.toggleAnchor ) return null;
+		const depth = Math.max( 0, - ( app.terrainData?.heightAt?.( b.position.x, b.position.z ) ?? - 10 ) );
+		const res = b.toggleAnchor( depth );
+		if ( res.reason === 'tooDeep' ) {
+
+			this.toast( `当前水深 ${ depth.toFixed( 0 ) } 米，锚链够不到海底（70 米以内可抛锚）`, 2800 );
+			return res;
+
+		}
+		if ( res.reason === 'capsized' ) return res;
+		app.audio?.anchorSound?.( res.anchored );
+		this.toast( res.anchored ? `已抛锚定船（水深 ${ depth.toFixed( 1 ) } m） · 推油门或再按 K 起锚` : '已起锚 · 船只恢复自由航行', 2600 );
+		return res;
+
+	}
+
+	soundHorn() {
+
+		const app = this.app, b = app?.boatCtl;
+		const played = app?.audio?.boatHorn?.();
+		if ( played === false ) return false;
+		const pos = b?.position || app?.player?.position;
+		const whale = app?.whale;
+		if ( pos && whale?.ready && whale.brain?.position ) {
+
+			const wp = whale.brain.position;
+			if ( Math.hypot( wp.x - pos.x, wp.z - pos.z ) <= 240 ) {
+
+				app.audio?.hornEcho?.( { whalePos: wp } );
+				setTimeout( () => this.toast( '远海传来一声悠长的座头鲸回鸣…', 3400 ), 1550 );
+				return 'whale';
+
+			}
+
+		}
+		if ( pos && app?.terrainData?.coastDistance ) {
+
+			const coast = Math.abs( app.terrainData.coastDistance( pos.x, pos.z ).d );
+			if ( coast < 160 ) {
+
+				app.audio?.hornEcho?.( { nearShore: true } );
+				return 'gull';
+
+			}
+
+		}
+		return true;
+
+	}
+
+	collectDriftBottle( id ) {
+
+		const res = this.state.collectDriftBottle?.( id );
+		if ( ! res ) return null;
+		this.app.audio?.chime?.( 'bottle' );
+		const b = res.bottle;
+		const doneNote = res.completed ? ` · 全收集达成「${ DRIFT_BOTTLE_TITLE }」，额外奖励 $${ res.bonus }！` : '';
+		this.toast( `拾得漂流瓶「${ b.title }」（${ res.totalFound }/${ res.total }） · 打捞奖 $${ res.reward }${ doneNote } · 按 I 阅读信笺`, 6000 );
+		return res;
+
+	}
+
+	updateDriftBottles( dt ) {
+
+		if ( ! this.driftBottles ) return;
+		this._driftT = ( this._driftT || 0 ) + dt;
+		const app = this.app, p = app.player, inp = app.input, ui = app.ui?.ui;
+		const seaLevel = this.secrets?.tide ?? 0;
+		const radius = p.mode === 'boat' ? 9.5 : 7.5;
+		const near = this.driftBottles.update( dt, this._driftT, seaLevel, this.state?.driftBottles?.found, p.position, radius );
+		if ( ! near ) return;
+		if ( app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start || this.guide?.open
+			|| this.hud?.invOpen || this.hud?.standOpen || this.hud?.catchOpen || this.fight || this.landing || this.rescueHold > 0
+			|| inp.enabled === false || inp.focused === false || inp.interrupted ) return;
+		if ( ! p.prompt ) p.prompt = { key: 'G', text: `拾取漂流瓶 · ${ near.zone }` };
+		if ( inp.hit( 'KeyG' ) ) this.collectDriftBottle( near.id );
 
 	}
 
@@ -770,6 +870,7 @@ export class Game {
 		this.voyage?.update( dt );
 		this.secrets?.update();
 		this.landmarks?.update();
+		this.updateDriftBottles( dt );
 
 		// prompts when the player has nothing to say
 		if ( fishingPaused && can && rod.equipped ) p.prompt = this.prompt();
@@ -781,10 +882,20 @@ export class Game {
 		// the catch card's live fish portrait (or one queued thumbnail)
 		if ( this.hud && this.hud.portrait ) this.hud.portrait.update( dt );
 		const baitId = this.state?.equippedBait || 'standard';
+		const bCtl = app.boatCtl;
+		const helm = aboard && bCtl ? {
+			knots: ( bCtl.speed || 0 ) * 1.94384,
+			heading: ( ( Math.round( ( Math.atan2( Math.sin( bCtl.getYaw?.() || 0 ), - Math.cos( bCtl.getYaw?.() || 0 ) ) * 180 / Math.PI ) ) % 360 ) + 360 ) % 360,
+			cruise: !! bCtl.cruiseActive,
+			anchored: !! bCtl.anchored,
+			driven: !! bCtl.driven,
+		} : null;
 		if ( this.hud ) this.hud.update( {
 			rescue: capsized || this.rescueHold > 0 ? { capsized, hold: Math.min( 1, this.rescueHold / 2 ) } : null,
 			fuel: aboard ? { litres: this.state.fuelL, tank: this.state.stats.fuelL } : null,
 			sonar: aboard && this.state.stats.finder ? this._sonar : null,
+			helm,
+			streak: this.catchStreak || 0,
 			bait: rod.equipped ? { id: baitId, name: BAITS[ baitId ].name, count: baitCountLabel( this.state?.baits, baitId ) } : null,
 			fight: this.fight,
 			casting: rod.state === 'windup',
@@ -847,6 +958,7 @@ export class Game {
 			if ( left <= 0 ) {
 
 				b.throttle = 0;
+				b.cruiseActive = false;
 				if ( ! this._fuelOut ) this.toast( '燃油耗尽 · 请到船屋旁的船具店购买柴油', 4000 );
 				this._fuelOut = true;
 
@@ -1030,6 +1142,7 @@ export class Game {
 		if ( ! b ) return;
 		if ( ! this.checkFishingAccess( this.habitat() ) ) return;
 		b.t -= dt;
+		if ( b.phase === 'take' ) b.takeElapsed = ( b.takeElapsed || 0 ) + dt;
 		// bobber motion for the cues
 		if ( b.phase === 'nibble' ) rod.dip = Math.max( 0, Math.sin( Math.min( 1, ( b.pulse || 0 ) ) * Math.PI ) * 0.45 );
 		else if ( b.phase === 'take' ) rod.dip += ( 1.4 - rod.dip ) * ( 1 - Math.exp( - dt * 14 ) );
@@ -1066,6 +1179,7 @@ export class Game {
 				b.phase = 'take';
 				// big, strong fish give a (slightly) shorter window
 				b.t = 2.4 - FISH[ b.species ].fight * 0.5;
+				b.takeElapsed = 0;
 				if ( this.app.audio && this.app.audio.fishSplash ) this.app.audio.fishSplash( rod.bobber, 0.35 );
 
 			}
@@ -1093,12 +1207,21 @@ export class Game {
 		if ( ! this.checkFishingAccess( this.habitat() ) ) return;
 		const g = this.state.stats;
 		const used = this.state.consumeBait?.();
+		const perfect = Number.isFinite( b.takeElapsed ) && b.takeElapsed <= 0.55;
 		this.fight = new CatchMinigame( { species: b.species, kg: b.kg, lineKg: g.lineKg, reelSpeed: g.reelSpeed, distance: Math.max( 3, this.rod.lineOut ) } );
+		if ( perfect ) {
+
+			this.fight.stamina = Math.max( 0.45, this.fight.stamina * 0.85 );
+			this.fight.tension = ( this.fight.band[ 0 ] + this.fight.band[ 1 ] ) * 0.5;
+			this.fight.perfectStrike = true;
+			this.app.audio?.chime?.( 'strike' );
+
+		}
 		this.hud?.prepareCatch?.( b.species );
 		this.bite = null;
 		this.rod.hook();
-		if ( FISH[ b.species ]?.legendary ) this.toast( '★ 远海传奇巨物上钩了！控制张力稳住鱼线！', 2800 );
-		else this.toast( '鱼上钩了！', 1200 );
+		if ( FISH[ b.species ]?.legendary ) this.toast( perfect ? '★ 精准刺鱼！远海传奇巨物上钩，体力立减 15%！' : '★ 远海传奇巨物上钩了！控制张力稳住鱼线！', 2800 );
+		else this.toast( perfect ? '★ 精准刺鱼！抢占先机！' : '鱼上钩了！', 1600 );
 		if ( used?.depleted ) this.toast( `${ BAITS[ used.id ].name }已用完 · 已自动切回通用虾饵`, 3000 );
 
 	}
@@ -1117,8 +1240,25 @@ export class Game {
 		const name = FISH[ f.species ].name;
 		if ( st === 'caught' ) {
 
+			this.catchStreak = ( this.catchStreak || 0 ) + 1;
 			const entry = this.state.addFish( f.species, f.kg, this.hour );
 			const info = this.state.lastCatch;
+			if ( this.catchStreak >= 3 && entry ) {
+
+				const bonusPct = this.catchStreak >= 5 ? 0.15 : 0.08;
+				const tip = Math.max( 1, Math.round( entry.value * bonusPct ) );
+				entry.value += tip;
+				entry.streak = this.catchStreak;
+				if ( info ) info.value = entry.value;
+				this.state.save?.();
+
+			}
+			if ( info ) {
+
+				info.streak = this.catchStreak;
+				info.perfectStrike = !! f.perfectStrike;
+
+			}
 			if ( au && au.fishSplash ) au.fishSplash( this.rod.bobber, 0.8 );
 			if ( au && au.fishFlop ) au.fishFlop();
 			// the catch card (with a HUD) while the fish hangs on the line; a toast otherwise
@@ -1135,12 +1275,14 @@ export class Game {
 
 		} else if ( st === 'snapped' ) {
 
+			this.catchStreak = 0;
 			this.toast( '啪！鱼线断了', 2400 );
 			if ( au && au.lineSnap ) au.lineSnap();
 			this.rod.setState( 'idle' );
 
 		} else {
 
+			this.catchStreak = 0;
 			this.toast( '鱼脱钩了', 2000 );
 			this.rod.endFight();
 
