@@ -162,6 +162,15 @@ export class ExplorationWorld {
 		solidBox( 'console', 3.75, topY + 0.65, 0.2, 0.35, 1.3, 0.8, 0x4b625d );
 		add( 'metal', box( 0.02, 0.35, 0.45 ).translate( 3.56, topY + 0.95, 0.2 ), 0xbba97b );
 		add( 'metal', cylinder( 0.055, 0.055, 0.06, 12 ).rotateZ( Math.PI / 2 ).translate( 3.52, topY + 0.94, 0.2 ), 0xc5694a );
+		// Brass overlook spyglass on the south-west gallery rim, clear of stair exit and console.
+		const sgA = - 0.75, sgR = 4.35, sgX = Math.sin( sgA ) * sgR, sgZ = Math.cos( sgA ) * sgR;
+		this.spyglass = V( L.x + sgX, topY + 1.38, L.z + sgZ );
+		add( 'metal', cylinder( 0.14, 0.18, 0.12, 12 ).translate( sgX, topY + 0.06, sgZ ), 0x52625e );
+		add( 'metal', cylinder( 0.055, 0.075, 1.24, 10 ).translate( sgX, topY + 0.68, sgZ ), 0x5c6e68 );
+		add( 'metal', box( 0.18, 0.12, 0.12 ).rotateY( sgA ).translate( sgX, topY + 1.32, sgZ ), 0xa88b52 );
+		add( 'metal', cylinder( 0.055, 0.085, 0.68, 12 ).rotateX( Math.PI / 2 ).rotateY( sgA ).translate( sgX, topY + 1.4, sgZ ), 0xc9a861 );
+		add( 'metal', torus( 0.085, 0.014, 6, 14 ).rotateY( sgA ).translate( sgX + Math.sin( sgA ) * 0.33, topY + 1.4, sgZ + Math.cos( sgA ) * 0.33 ), 0xe2c37d );
+		C?.addCylinder( L.x + sgX, L.z + sgZ, 0.16, topY, topY + 1.5, { tag: 'lighthouse-spyglass' } );
 		this.beacon = { position: V( L.x, lanternY, L.z ), color: new Color( 1, 0.86, 0.56 ), intensity: 90, range: 110, dir: V( 1, - 0.08, 0 ), cosInner: 0.994, cosOuter: 0.98, enabled: false, kind: 'lighthouse' };
 		app.localLights?.add( this.beacon );
 		this.beamPivot = new Group(); this.beamPivot.position.set( 0, lanternY, 0 ); tower.add( this.beamPivot );

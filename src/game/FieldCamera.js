@@ -54,7 +54,7 @@ export function fieldSubjects( app ) {
 
 export class FieldCamera {
 
-	constructor( game ) { this.game = game; this.pending = null; this.cooldown = 0; }
+	constructor( game ) { this.game = game; this.pending = null; this.pendingOverwrite = false; this.cooldown = 0; }
 
 	canUse() {
 
@@ -73,6 +73,7 @@ export class FieldCamera {
 		if ( ! this.canUse() ) {
 
 			this.pending = null;
+			this.pendingOverwrite = false;
 			const ui = this.game.app.ui?.ui;
 			if ( ui?._photo && ui.photoHint ) ui.photoHint.textContent = '潜入水下后，面向目标按 G 拍摄并收录　|　P 返回';
 			return;
@@ -82,15 +83,22 @@ export class FieldCamera {
 		const candidates = fieldSubjects( g.app ).filter( ( s ) => subjectVisible( g.app, s.point, FIELD_SUBJECTS[ s.id ].range ) );
 		candidates.sort( ( a, b ) => Number( !! g.state.fieldPhotos[ a.id ] ) - Number( !! g.state.fieldPhotos[ b.id ] ) || a.point.distanceToSquared( g.app.camera.position ) - b.point.distanceToSquared( g.app.camera.position ) );
 		const target = candidates[ 0 ];
-		const hint = target ? `G 拍摄${ FIELD_SUBJECTS[ target.id ].name }${ g.state.fieldPhotos[ target.id ] ? ' · 已收录' : ' · 可收录' }　|　P 返回　|　I 查看图鉴` : '将水下生物或景物放在画面中间，靠近后按 G 拍摄　|　P 返回';
+		const already = !! ( target && g.state.fieldPhotos[ target.id ] );
+		const hint = target
+			? `G ${ already ? '重拍覆盖' : '拍摄' }${ FIELD_SUBJECTS[ target.id ].name }${ already ? ' · 已收录' : ' · 可收录' }　|　P 返回　|　I 查看图鉴`
+			: '将水下生物或景物放在画面中间，靠近后按 G 拍摄　|　P 返回';
 		const ui = g.app.ui.ui;
 		if ( ui.photoHint && ui.photoHint.textContent !== hint ) { ui.photoHint.textContent = hint; ui._pokePhotoHint?.(); }
 		if ( g.app.input.hit( 'KeyG' ) && this.cooldown === 0 ) {
 
 			this.cooldown = 1;
 			if ( ! target ) g.toast( '尚未找到清晰目标 · 再靠近一些，将目标放在画面中间', 3500 );
-			else if ( g.state.fieldPhotos[ target.id ] ) g.toast( '这项见闻已收录 · 按 P 返回后，按 I 查看照片', 3000 );
-			else this.pending = target.id;
+			else {
+
+				this.pending = target.id;
+				this.pendingOverwrite = already;
+
+			}
 
 		}
 
@@ -99,7 +107,9 @@ export class FieldCamera {
 	// Called immediately after the rendered frame is submitted, before the swapchain is recycled.
 	flush() {
 
-		const id = this.pending; this.pending = null;
+		const id = this.pending, overwrite = !! this.pendingOverwrite;
+		this.pending = null;
+		this.pendingOverwrite = false;
 		if ( ! id || ! this.canUse() ) return false;
 		const g = this.game, point = fieldSubjects( g.app ).find( ( s ) => s.id === id && subjectVisible( g.app, s.point, FIELD_SUBJECTS[ id ].range ) )?.point;
 		if ( ! point ) return false;
@@ -111,7 +121,13 @@ export class FieldCamera {
 			const context = thumbnail.getContext( '2d' );
 			context.drawImage( canvas, 0, 0, thumbnail.width, thumbnail.height );
 			const image = thumbnail.toDataURL( 'image/jpeg', 0.65 );
-			const saved = g.state.recordFieldPhoto( id, { image, x: point.x, y: point.y, z: point.z, hour: g.hour } );
+			const saved = g.state.recordFieldPhoto( id, { image, x: point.x, y: point.y, z: point.z, hour: g.hour }, { overwrite } );
+			if ( overwrite ) {
+
+				g.toast( saved ? `已重拍更新：${ FIELD_SUBJECTS[ id ].name } · 保留新构图，按 P 返回后按 I 查看` : '新照片未能保存 · 原照片已保留，请检查站点存储空间后重试', 4800 );
+				return saved;
+
+			}
 			const survey = MARINE_SURVEYS.find( item => item.subjects.includes( id ) && surveyProgress( g.state, item.id ).unlocked && ! g.state.surveyClaims?.includes( item.id ) );
 			const progress = survey && surveyProgress( g.state, survey.id );
 			const note = progress ? ` · ${ survey.title } ${ progress.count }/${ survey.subjects.length }${ progress.ready ? ' · 已集齐，回玛尔塔处交付' : '' }` : '';

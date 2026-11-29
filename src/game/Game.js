@@ -1,7 +1,10 @@
 import { Vector3, Color } from '../engine/index.js';
 import { WORLD } from '../world/WorldLayout.js';
 import { FISH } from './FishTable.js';
-import { habitatAt, fishGround, pickSpecies, rollWeight, biteDelay } from './Bites.js';
+import { habitatAt, habitatName, fishGround, pickSpecies, rollWeight, biteDelay, activeSpeciesAt, fishingConditions } from './Bites.js';
+import { BAITS, baitCountLabel } from './Baits.js';
+import { EVENT_SITES } from './Voyage.js';
+import { SPYGLASS_TARGETS } from './ExplorationLandmarks.js';
 import { GROUNDS, CHAPTERS } from './Orders.js';
 import { CatchMinigame } from './CatchMinigame.js';
 import { GameState } from './GameState.js';
@@ -136,6 +139,79 @@ export class Game {
 
 	}
 
+	buyBait( id ) {
+
+		const r = this.state.buyBait( id );
+		if ( r ) this.toast( `已购买 ${ r.spec.name } · ${ baitCountLabel( this.state.baits, id ) }` );
+		else this.toast( '余额不足、已达上限或已拥有该拟饵', 2400 );
+		return r;
+
+	}
+
+	equipBait( id ) {
+
+		if ( ! this.state.equipBait( id ) ) return false;
+		this.toast( `已切换鱼饵：${ BAITS[ id ].name }（${ baitCountLabel( this.state.baits, id ) }）`, 2200 );
+		return true;
+
+	}
+
+	cycleBait() {
+
+		const before = this.state.equippedBait;
+		const next = this.state.cycleBait();
+		if ( next === before ) {
+
+			this.toast( '当前仅有通用虾饵 · 可到玛尔塔船具店购买更多鱼饵与拟饵', 2800 );
+			return next;
+
+		}
+		this.toast( `切换鱼饵：${ BAITS[ next ].name }（${ baitCountLabel( this.state.baits, next ) }）`, 2200 );
+		return next;
+
+	}
+
+	acceptBounty( id ) {
+
+		if ( ! this.state.acceptBounty( id ) ) return false;
+		const b = this.state.activeBounty;
+		this.toast( `已接取港口悬赏：${ b.title } · 交付后奖 $${ b.reward }`, 4200 );
+		return true;
+
+	}
+
+	abandonBounty() {
+
+		if ( ! this.state.abandonBounty() ) return false;
+		this.toast( '已放弃当前悬赏 · 可重新接取其他委托', 2600 );
+		return true;
+
+	}
+
+	refreshBounties() {
+
+		if ( ! this.state.refreshBounties() ) return false;
+		this.toast( '港口悬赏板已轮换新委托', 2400 );
+		return true;
+
+	}
+
+	importSave( raw ) {
+
+		const res = this.state.importSaveJSON( raw );
+		if ( ! res.ok ) {
+
+			this.toast( '导入失败：' + res.error, 4500 );
+			return res;
+
+		}
+		const s = res.summary;
+		const boatNote = s.boatChanged ? ' · 船型已变更，请刷新页面以切换船体模型' : '';
+		this.toast( `存档已导入 · 金币 $${ s.money } · 图鉴 ${ s.fishSpecies } 种 · 照片 ${ s.photos } 张${ boatNote }`, 5500 );
+		return res;
+
+	}
+
 	refuel() {
 
 		const l = this.state.refuel();
@@ -263,7 +339,7 @@ export class Game {
 	get canFish() {
 
 		const app = this.app, p = app.player;
-		return ! app.freeCam && ! p.climbing && ( p.mode === 'walk' || p.mode === 'deck' ) && ! ( app.ui && app.ui.ui && app.ui.ui._photo );
+		return ! app.freeCam && ! p.climbing && ! this.landmarks?.spyglassActive && ( p.mode === 'walk' || p.mode === 'deck' ) && ! ( app.ui && app.ui.ui && app.ui.ui._photo );
 
 	}
 
@@ -608,6 +684,7 @@ export class Game {
 
 		if ( rod.equipped && ! fishingPaused ) {
 
+			if ( rod.state === 'idle' && inp.hit( 'KeyQ' ) ) this.cycleBait();
 			if ( rod.state === 'idle' && lDown ) rod.startWindup();
 			else if ( rod.state === 'windup' && lUp ) rod.release();
 			else if ( rod.state === 'floating' ) {
@@ -679,8 +756,12 @@ export class Game {
 
 		this.updateBoat( dt );
 
-		// the traders
-		for ( const v of this.vendors ) v.update( dt, p.mode === 'walk' ? p.position : null );
+		// the traders (daily routine driven by in-game clock & weather)
+		const npcEnv = this._npcEnv || ( this._npcEnv = { hour: 12, rain: 0, thunderstorm: false } );
+		npcEnv.hour = this.hour;
+		npcEnv.rain = app.weather?.rainAmount || 0;
+		npcEnv.thunderstorm = !! app.weather?.thunderstorm;
+		for ( const v of this.vendors ) v.update( dt, p.mode === 'walk' ? p.position : null, npcEnv );
 		this.updateVendors( inp, p );
 		this.updateStory( dt );
 		this.updateSeaJournal( dt );
@@ -699,10 +780,12 @@ export class Game {
 		if ( capsized || this.rescueHold > 0 ) p.prompt = { key: 'X', text: '长按 2 秒救援回港 · 保留已获渔获和进度' };
 		// the catch card's live fish portrait (or one queued thumbnail)
 		if ( this.hud && this.hud.portrait ) this.hud.portrait.update( dt );
+		const baitId = this.state?.equippedBait || 'standard';
 		if ( this.hud ) this.hud.update( {
 			rescue: capsized || this.rescueHold > 0 ? { capsized, hold: Math.min( 1, this.rescueHold / 2 ) } : null,
 			fuel: aboard ? { litres: this.state.fuelL, tank: this.state.stats.fuelL } : null,
 			sonar: aboard && this.state.stats.finder ? this._sonar : null,
+			bait: rod.equipped ? { id: baitId, name: BAITS[ baitId ].name, count: baitCountLabel( this.state?.baits, baitId ) } : null,
 			fight: this.fight,
 			casting: rod.state === 'windup',
 			power: rod.power,
@@ -730,7 +813,12 @@ export class Game {
 		const b = this.bite;
 		switch ( rod.state ) {
 
-			case 'idle': return { key: '左键', text: '按住蓄力，松开抛竿   ·   R 收起鱼竿' };
+			case 'idle': {
+
+				const baitId = this.state?.equippedBait || 'standard';
+				return { key: '左键', text: `按住蓄力，松开抛竿 · 鱼饵：${ BAITS[ baitId ].name }（Q 切换） · R 收竿` };
+
+			}
 			case 'windup': return { key: '左键', text: '松开抛竿（蓄力越久，抛得越远）' };
 			case 'flying': return null;
 			case 'floating':
@@ -776,9 +864,19 @@ export class Game {
 				const x = b.position.x, z = b.position.z;
 				const depth = Math.max( 0, - app.terrainData.heightAt( x, z ) );
 				const h = this.habitatAtPoint( x, z, depth );
+				const unlocked = s.canFishAt( h );
 				let rich = 0;
-				if ( s.canFishAt( h ) ) for ( const k in h ) rich += h[ k ];
-				this._sonar = { depth, fish: Math.min( 1, rich / 1.4 ) };
+				if ( unlocked ) for ( const k in h ) rich += h[ k ];
+				const ctx = this.fishingContext( { x, z } );
+				const cond = fishingConditions( { ...ctx, hour: this.hour, habitat: h } );
+				const species = unlocked ? activeSpeciesAt( h, this.hour, ctx, 3 ).map( ( item ) => item.name ) : [];
+				this._sonar = {
+					depth,
+					fish: Math.min( 1, rich / 1.4 ),
+					zone: unlocked ? habitatName( h ) : '未开放水域',
+					species,
+					condTag: unlocked && cond.tags.length ? cond.tags[ 0 ] : '',
+				};
 
 			}
 
@@ -819,12 +917,54 @@ export class Game {
 		const r = this.state.sell( ids );
 		if ( r.count ) {
 
-			this.toast( `卖出 ${ r.count } 条鱼，鱼款 $${ r.total }${ r.bonus ? ` · 任务奖金 $${ r.bonus }（完成 ${ r.completedOrders.length } 项）` : '' }` );
+			const extra = [
+				r.bonus ? `任务奖金 $${ r.bonus }（完成 ${ r.completedOrders.length } 项）` : '',
+				r.bountyBonus ? `悬赏奖金 $${ r.bountyBonus }（${ r.completedBounty?.title || '港口悬赏' }）` : '',
+			].filter( Boolean ).join( ' · ' );
+			this.toast( `卖出 ${ r.count } 条鱼，鱼款 $${ r.total }${ extra ? ' · ' + extra : '' }` );
 			if ( this.app.audio?.coin ) this.app.audio.coin();
 			for ( const chapter of r.completedChapters ) this.toast( `${ chapter.name }完成！${ chapter.rewardText }`, 6500 );
 
 		}
 		return r;
+
+	}
+
+	fishingContext( point = null ) {
+
+		const s = this.state;
+		const p = point || this.rod?.bobber || this.app?.player?.position || null;
+		let hotspot = null;
+		if ( p ) {
+
+			const ev = s.voyage?.event;
+			if ( ev?.accepted && EVENT_SITES[ ev.site ] ) {
+
+				const site = EVENT_SITES[ ev.site ];
+				if ( Math.hypot( p.x - site.x, p.z - site.z ) <= 55 ) {
+
+					if ( ev.type === 'legendHunt' ) hotspot = 'legend';
+					else if ( ev.type === 'pelagicBurst' || ev.type === 'shoal' ) hotspot = 'shoal';
+
+				}
+
+			}
+			if ( ! hotspot && s.lighthouseLog?.spotted?.includes( 'shoal' ) ) {
+
+				const sh = SPYGLASS_TARGETS.shoal.fallback;
+				if ( Math.hypot( p.x - sh.x, p.z - sh.z ) <= 65 ) hotspot = 'shoal';
+
+			}
+
+		}
+		return {
+			tide: this.secrets?.tide ?? 0,
+			rain: !! this.app?.weather?.rain,
+			thunderstorm: !! this.app?.weather?.thunderstorm,
+			bait: s?.equippedBait || 'standard',
+			allowLegendary: !! s?.isGroundUnlocked?.( 'deep' ),
+			hotspot,
+		};
 
 	}
 
@@ -879,7 +1019,7 @@ export class Game {
 
 		const habitat = this.habitat();
 		if ( ! this.checkFishingAccess( habitat ) ) return;
-		this.bite = { phase: 'wait', t: biteDelay( habitat, this.hour ) };
+		this.bite = { phase: 'wait', t: biteDelay( habitat, this.hour, Math.random, this.fishingContext( this.rod.bobber ) ) };
 
 	}
 
@@ -900,7 +1040,8 @@ export class Game {
 		if ( b.phase === 'wait' ) {
 
 			const h = this.habitat();
-			const species = pickSpecies( h, this.hour );
+			const ctx = this.fishingContext( this.rod.bobber );
+			const species = pickSpecies( h, this.hour, Math.random, ctx );
 			if ( ! species ) {
 
 				b.t = 8;
@@ -909,7 +1050,7 @@ export class Game {
 			}
 
 			b.species = species;
-			b.kg = rollWeight( species );
+			b.kg = rollWeight( species, Math.random, ctx );
 			b.phase = 'nibble';
 			b.nibbles = 1 + Math.floor( Math.random() * 3 );
 			b.t = 0.7 + Math.random() * 0.8;
@@ -932,7 +1073,7 @@ export class Game {
 		} else if ( b.phase === 'take' ) {
 
 			this.toast( '鱼咬钩后逃走了', 1800 );
-			this.bite = { phase: 'wait', t: biteDelay( this.habitat(), this.hour ) };
+			this.bite = { phase: 'wait', t: biteDelay( this.habitat(), this.hour, Math.random, this.fishingContext( this.rod.bobber ) ) };
 
 		}
 
@@ -951,11 +1092,14 @@ export class Game {
 
 		if ( ! this.checkFishingAccess( this.habitat() ) ) return;
 		const g = this.state.stats;
+		const used = this.state.consumeBait?.();
 		this.fight = new CatchMinigame( { species: b.species, kg: b.kg, lineKg: g.lineKg, reelSpeed: g.reelSpeed, distance: Math.max( 3, this.rod.lineOut ) } );
 		this.hud?.prepareCatch?.( b.species );
 		this.bite = null;
 		this.rod.hook();
-		this.toast( '鱼上钩了！', 1200 );
+		if ( FISH[ b.species ]?.legendary ) this.toast( '★ 远海传奇巨物上钩了！控制张力稳住鱼线！', 2800 );
+		else this.toast( '鱼上钩了！', 1200 );
+		if ( used?.depleted ) this.toast( `${ BAITS[ used.id ].name }已用完 · 已自动切回通用虾饵`, 3000 );
 
 	}
 

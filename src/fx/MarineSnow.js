@@ -19,7 +19,7 @@ import { LAYERS } from '../core/SceneRenderer.js';
 // the same formula as LocalLights' spotProfile, localLightsSpotProfile in WGSL).
 export class MarineSnow {
 
-	constructor( { fft, query = null, count = 12000, box = 8 } ) {
+	constructor( { fft, query = null, count = 12000, box = 8, flash = null } ) {
 
 		this.fft = fft;
 		this.box = box;
@@ -140,12 +140,8 @@ fn snowHash3( n: f32 ) -> vec3f { return fract( sin( vec3f( n, n + 17.13, n + 43
 		this.mesh.layers.set( LAYERS.OPAQUE );
 		this.mesh.visible = false;
 
-		// the torch of LocalLights (once that module is ported; harmless if it isn't)
-		import( '../materials/LocalLights.js' ).then( ( m ) => {
-
-			if ( m.FLASH ) this.setFlash( m.FLASH );
-
-		} ).catch( () => {} );
+		// optional torch handle from LocalLights (passed by App; harmless if omitted in standalone tests)
+		if ( flash ) this.setFlash( flash );
 
 	}
 

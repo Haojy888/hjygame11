@@ -8,6 +8,7 @@ import { STATION, STATION_STEPS, SALVAGE, EVENT_SITES, EVENT_TYPES, RESTORATION_
 import { storyObjective } from './Story.js';
 import { seaJournalObjective } from './SeaJournal.js';
 import { matchesOrder } from './Orders.js';
+import { matchesBounty } from './Bounties.js';
 import { FISH } from './FishTable.js';
 import { SECRET_SITES } from './Secrets.js';
 
@@ -122,6 +123,13 @@ export function mapLocations( game ) {
 		entries.push( { id: 'task', icon: '◇', label: '主线 · ' + order.title, ...game.minimap._goalPos, color: '#ffd284',
 			hint: remaining === 0 ? '渔获已齐 · 上岸靠近乔按 E，出售合格渔获交付订单' : `${ FISH[ order.species ].name } ≥ ${ order.minKg } 公斤 · 还需钓 ${ remaining } 条。${ order.hint }` } );
 
+	} else if ( game.minimap?._goalPos && game.state.activeBounty ) {
+
+		const bounty = game.state.activeBounty, stock = game.state.inventory.filter( ( fish ) => matchesBounty( bounty, fish ) ).length;
+		const remaining = Math.max( 0, bounty.count - ( game.state.bounties?.delivered || 0 ) - stock );
+		entries.push( { id: 'task', icon: '◇', label: '悬赏 · ' + bounty.title, ...game.minimap._goalPos, color: '#ffd284',
+			hint: remaining === 0 ? '悬赏渔获已齐 · 上岸靠近乔按 E 出售结算赏金' : `${ FISH[ bounty.species ].name } ≥ ${ bounty.minKg } 公斤 · 还需钓 ${ remaining } 条。${ bounty.hint }` } );
+
 	}
 	if ( game.storyTarget ) {
 
@@ -167,6 +175,7 @@ export function mapLocations( game ) {
 		...game.secrets.point( site.id ), underwater: site.id === 'storm', hint: game.secrets.hint( site.id ), color: '#b3e1c5',
 	} );
 	entries.push( ...( game.landmarks?.locations() || [] ) );
+	entries.push( ...( game.landmarks?.spottedLocations?.() || [] ) );
 	for ( const survey of MARINE_SURVEYS ) {
 
 		const destination = surveyDestination( game.state, survey.id ), target = entries.find( entry => entry.id === destination );

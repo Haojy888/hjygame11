@@ -2190,13 +2190,14 @@ export class UI {
 					<section>
 						<h3>互动</h3>
 						${ row( k( 'E' ), '互动<small>登船、掌舵、上岸、交易</small>' ) }
-						${ row( k( 'G' ), '调查与打捞<small>面向目标调查；大船停稳后长按起吊，P 模式下为拍摄</small>' ) }
+						${ row( k( 'G' ), '调查、望远镜与打捞<small>面向目标调查或使用灯塔望远镜；大船停稳后长按起吊，P 模式下按 G 拍摄或覆盖重拍</small>' ) }
 						${ row( k( 'V' ), '驾驶视角<small>切换第一人称 / 第三人称</small>' ) }
 						${ row( k( 'X' ), '长按 2 秒救援回港<small>免费保留渔获、金币与任务；取消当前鱼线</small>' ) }
 						${ row( k( 'R' ), '鱼竿<small>取出 / 收起</small>' ) }
+						${ row( k( 'Q' ), '切换鱼饵<small>持竿空闲时在已拥有的鱼饵与拟饵间循环切换</small>' ) }
 						${ row( k( '左键' ), '抛竿、刺鱼、收线<small>按住蓄力 / 收线</small>' ) }
 						${ row( k( '右键' ), '收回空鱼线' ) }
-						${ row( k( 'I' ), '鱼箱、图鉴与剧情日志' ) }
+						${ row( k( 'I' ), '鱼箱、图鉴、日志与存档备份<small>分标签页浏览，支持图鉴筛选和 JSON 存档导入导出</small>' ) }
 						${ row( k( 'B' ), '船载电台<small>在船上回应消息、查看观测站航程与驾驶舱收藏</small>' ) }
 						${ row( k( 'F' ), '自由镜头' ) }
 						${ row( k( 'T' ), '暂停时间' ) }
@@ -3306,7 +3307,7 @@ export class UI {
 
 			ld.status = String( status );
 			if ( ld.statusEl ) ld.statusEl.textContent = ld.status;
-			L.classList.toggle( 'is-compiling', /shader/i.test( ld.status ) );
+			L.classList.toggle( 'is-compiling', /shader|着色器/i.test( ld.status ) );
 
 		}
 

@@ -19,6 +19,7 @@ export class AppUI {
 
 		this.app = app;
 		this.ui = ui;
+		this._boatFwd = new THREE.Vector3();
 		const fft = app.fft;
 		const shore = app.shore;
 
@@ -54,7 +55,7 @@ export class AppUI {
 			renderScale: app.settings.renderScale,
 			qualityPreset: app.settings.qualityPreset || 'balanced',
 			targetFPS: app.settings.targetFPS || 60,
-			shadows: true,
+			shadows: app.shadows?.enabled !== false,
 		};
 
 		const spectrum = () => {
@@ -288,11 +289,28 @@ export class AppUI {
 			const n = Number( v );
 			app.post.aaMode = n > 0 ? 'taa' : 'none';
 			if ( n > 0 ) app.post.taau.jitterPhaseOverride = n;
+			app.persistGraphicsExtra?.();
 
 		} } );
-		quality.addToggle( { label: '阴影', object: s, key: 'shadows', onChange: ( v ) => { app.shadows.enabled = v; } } );
-		s.ssr = true;
-		quality.addToggle( { label: '水面倒影', object: s, key: 'ssr', tooltip: '显示码头、船只和山丘在水面的屏幕空间倒影。', onChange: ( v ) => { app.waterMaterial.params.ssr.value = v ? 1 : 0; } } );
+		quality.addToggle( { label: '阴影', object: s, key: 'shadows', onChange: ( v ) => { app.shadows.enabled = v; app.persistGraphicsExtra?.(); } } );
+		s.ssr = ( app.waterMaterial?.params?.ssr?.value ?? 1 ) > 0.5;
+		quality.addToggle( { label: '水面倒影', object: s, key: 'ssr', tooltip: '显示码头、船只和山丘在水面的屏幕空间倒影。', onChange: ( v ) => { app.waterMaterial.params.ssr.value = v ? 1 : 0; app.persistGraphicsExtra?.(); } } );
+		quality.addButton( { label: '低配流畅一键优化', icon: 'gauge', tooltip: '切至优先流畅、30 帧自动调节，并关闭阴影、水面倒影与动态模糊以大幅降低显卡压力。', onClick: () => {
+
+			app.applyLowPowerProfile?.();
+			Object.assign( s, { qualityPreset: app.settings.qualityPreset, targetFPS: app.settings.targetFPS, renderScale: app.settings.renderScale, shadows: false, ssr: false, aa: 4, motionBlur: 0 } );
+			ui.refresh();
+			ui.toast( '已应用低配流畅优化方案' );
+
+		} } );
+		quality.addButton( { label: '恢复默认画质', icon: 'reset', tooltip: '恢复自动平衡、60 帧目标、阴影、水面倒影与 8 倍抗锯齿。', onClick: () => {
+
+			app.resetGraphicsProfile?.();
+			Object.assign( s, { qualityPreset: app.settings.qualityPreset, targetFPS: app.settings.targetFPS, renderScale: app.settings.renderScale, shadows: true, ssr: true, aa: 8 } );
+			ui.refresh();
+			ui.toast( '已恢复默认平衡画质' );
+
+		} } );
 
 		this._t = 0;
 
@@ -333,7 +351,7 @@ export class AppUI {
 		const b = app.boatCtl;
 		if ( p.mode === 'boat' ) {
 
-			const f = b.forward( new THREE.Vector3() );
+			const f = b.forward( this._boatFwd );
 			ui.setBoatGauges( {
 				visible: true,
 				throttle: b.throttle,

@@ -140,6 +140,26 @@ export const GPU = {
 	// run this frame (compute, post) call ready( handle ), which falls back to a synchronous create.
 	_pending: new Set(),
 	syncCompiles: [], // labels of pipelines needed before their async compile finished (diagnostics)
+	pipelineTotal: 0,
+	pipelineDone: 0,
+	onPipelineProgress: null,
+
+	resetPipelineStats() {
+
+		this.pipelineTotal = 0;
+		this.pipelineDone = 0;
+
+	},
+
+	_notifyPipelineProgress() {
+
+		if ( typeof this.onPipelineProgress === 'function' ) {
+
+			try { this.onPipelineProgress( this.pipelineDone, this.pipelineTotal ); } catch { /* ignore */ }
+
+		}
+
+	},
 
 	renderPipeline( desc ) {
 
@@ -155,26 +175,38 @@ export const GPU = {
 
 	_async( desc, kind ) {
 
-		const h = { pipeline: null, label: desc.label, desc, kind, failed: false };
+		const h = { pipeline: null, label: desc.label, desc, kind, failed: false, _counted: false };
+		this.pipelineTotal ++;
+		this._notifyPipelineProgress();
+		const markDone = () => {
+
+			if ( h._counted ) return;
+			h._counted = true;
+			this.pipelineDone ++;
+			this._notifyPipelineProgress();
+
+		};
 		// started after the current task: a kernel dispatched right after it was made (a one-off bake)
 		// compiles once, synchronously, instead of twice
 		const p = Promise.resolve().then( () => {
 
-			if ( h.pipeline ) return;
+			if ( h.pipeline ) { markDone(); return; }
 			const create = kind === 'render' ? this.device.createRenderPipelineAsync : this.device.createComputePipelineAsync;
 			return create.call( this.device, desc ).then( ( pipeline ) => {
 
 				if ( ! h.pipeline ) h.pipeline = pipeline;
 				h.desc = null;
+				markDone();
 
 			}, ( e ) => {
 
 				h.failed = true;
+				markDone();
 				console.error( `WebGPU: pipeline "${ desc.label }" failed: ${ e.message.split( '\n' ).slice( 0, 6 ).join( '\n' ) }` );
 
 			} );
 
-		} ).finally( () => this._pending.delete( p ) );
+		} ).finally( () => { this._pending.delete( p ); markDone(); } );
 		this._pending.add( p );
 		return h;
 
@@ -186,6 +218,13 @@ export const GPU = {
 		if ( h.pipeline || h.failed ) return h.pipeline;
 		this.syncCompiles.push( h.label );
 		h.pipeline = h.kind === 'render' ? this.device.createRenderPipeline( h.desc ) : this.device.createComputePipeline( h.desc );
+		if ( ! h._counted ) {
+
+			h._counted = true;
+			this.pipelineDone ++;
+			this._notifyPipelineProgress();
+
+		}
 		return h.pipeline;
 
 	},

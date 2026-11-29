@@ -40,6 +40,7 @@ export class Chandlery {
 		const local = new Vector3( 0, 0, - 0.75 ).applyAxisAngle( new Vector3( 0, 1, 0 ), CHANDLERY.yaw );
 		const vx = CHANDLERY.x + local.x, vz = CHANDLERY.z + local.z;
 		this.vendor = new Vendor( {
+			id: 'marta',
 			name: '玛尔塔 · 船具店',
 			kind: 'shop',
 			position: new Vector3( vx, terrain.heightAt( vx, vz ), vz ),
@@ -47,6 +48,7 @@ export class Chandlery {
 			radius: 3.0,
 			greeting: '鱼线、渔轮、大鱼舱，还有柴油。你需要什么？',
 			material: this.material,
+			stall: { x: CHANDLERY.x, y, z: CHANDLERY.z, yaw: CHANDLERY.yaw, terrain },
 			// realistic character (Rocketbox, MIT): the stand-in shows until it has loaded
 			character: { url: ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/characters/marta.glb', idle: 'idle_neutral_01', talk: 'gestic_talk_neutral_01', greet: 'wave_01' },
 			look: { shirt: 0x8a3b32, trousers: 0x2f3b4a, apron: 0x3d5a4a, hat: 0x2c3a44, hair: 0x3a2c22, skin: 0x7a5236 },

@@ -5,6 +5,32 @@ export const QUALITY_PRESETS = {
 	manual: { label: '手动', adaptive: false, scale: 1, min: 0.5, max: 1 },
 };
 const SAVE_KEY = 'tidewater.graphics.v1';
+const EXTRA_KEY = 'tidewater.graphics.extra.v1';
+const AA_OPTIONS = [ 0, 2, 4, 8, 16 ];
+
+export function normalizeGraphicsExtra( value ) {
+
+	const v = value && typeof value === 'object' ? value : {};
+	const aa = AA_OPTIONS.includes( v.aa ) ? v.aa : 8;
+	return {
+		shadows: v.shadows !== false,
+		ssr: v.ssr !== false,
+		aa,
+	};
+
+}
+
+export function loadGraphicsExtra( storage = safeStorage() ) {
+
+	try { return normalizeGraphicsExtra( JSON.parse( storage?.getItem( EXTRA_KEY ) || 'null' ) ); } catch { return normalizeGraphicsExtra( null ); }
+
+}
+
+export function saveGraphicsExtra( value, storage = safeStorage() ) {
+
+	try { storage?.setItem( EXTRA_KEY, JSON.stringify( normalizeGraphicsExtra( value ) ) ); } catch { /* ignore blocked storage */ }
+
+}
 
 export function renderScale( value ) {
 

@@ -3,24 +3,31 @@ import { SkinnedModel } from '../engine/render/Skinning.js';
 import { loadGLB } from '../engine/loaders/GLTF.js';
 import { prepare, mergePrepared, cylinder, sphere, roundedBox, box, rod, mat4 } from '../world/boat/GeoKit.js';
 import { createPropMaterial, PAT } from './GameMaterials.js';
+import { getNpcRoutine, getNpcDialogue } from './NpcRoutine.js';
 
 // A trader the player talks to (E within `radius`). Swappable: `model` is a slot (a Group) that
 // holds the stand-in figure; setModel( obj ) replaces it. loadCharacter( url ) swaps in a skinned,
-// animated character (engine SkinnedModel, Rocketbox avatars) once it has loaded: idle clip,
-// a wave when the player comes up, talk gestures while their panel is open (vendor.talking).
-//   new Vendor( { name, position, yaw, radius, greeting, idle, material, character } )
-//   vendor.group (add to the scene), vendor.inRange( p ), vendor.update( dt, lookAt )
+// animated character (engine SkinnedModel, Rocketbox avatars) once it has loaded: daily routine
+// stance & animation pool (all 7 clips), a wave when the player comes up, and varied talk gestures
+// while their panel is open (vendor.talking).
 export class Vendor {
 
-	constructor( { name, kind = 'buyer', position, yaw = 0, radius = 2.6, greeting = '', idle = '', material = null, look = {}, character = null } ) {
+	constructor( { id = null, name, kind = 'buyer', position, yaw = 0, radius = 2.6, greeting = '', idle = '', material = null, look = {}, character = null, stall = null } ) {
 
+		this.id = id;
 		this.name = name;
 		this.kind = kind; // 'buyer' (fish stand) | 'shop' (upgrades)
 		this.greeting = greeting;
 		this.idle = idle;
 		this.radius = radius;
 		this.position = position.clone();
+		this.homePosition = position.clone();
 		this.yaw = yaw;
+		this.baseYaw = yaw;
+		this.stall = stall;
+		this._targetPos = position.clone();
+		this._targetYaw = yaw;
+		this.routine = null;
 		this.group = new Group();
 		this.group.name = 'Vendor:' + name;
 		this.group.position.copy( position );
@@ -33,6 +40,10 @@ export class Vendor {
 		this.model.add( this.figure );
 		this._t = Math.random() * 10;
 		this._yawOff = 0;
+		this._animTimer = 6 + Math.random() * 6;
+		this._activeIdle = null;
+		this._activeTalk = null;
+		this._greetCooldown = 0;
 		this.character = null;
 		this.talking = false;
 		this._near = false;
@@ -47,11 +58,13 @@ export class Vendor {
 		// on land, never under water: no caustics / wave lookups in their shaders
 		for ( const m of model.materials ) m.underwaterLighting = 'lite';
 		this.clips = { idle, talk, greet, listen };
+		this._activeIdle = idle;
+		this._activeTalk = talk;
 		model.play( idle, { fade: 0.01, from: Math.random() * model.clipDuration( idle ) } );
 		// pose right away: far from the player the animation holds, and the rest pose is a T-pose
 		model.update( 0 );
-		// one-shot clips (the wave) hand back to the idle / talk loop
-		model.onClipEnd = () => model.play( this.talking ? talk : idle, { fade: 0.5 } );
+		// one-shot clips (the wave) hand back to the active idle / talk loop
+		model.onClipEnd = () => model.play( this.talking ? ( this._activeTalk || talk ) : ( this._activeIdle || idle ), { fade: 0.5 } );
 		this.character = model;
 		this.setModel( model.group );
 
@@ -67,14 +80,80 @@ export class Vendor {
 
 	inRange( p ) {
 
-		return Math.hypot( p.x - this.position.x, p.z - this.position.z ) < this.radius && Math.abs( p.y - this.position.y ) < 2.5;
+		const nearPos = Math.hypot( p.x - this.position.x, p.z - this.position.z ) < this.radius && Math.abs( p.y - this.position.y ) < 2.5;
+		if ( nearPos || ! this.homePosition ) return nearPos;
+		return Math.hypot( p.x - this.homePosition.x, p.z - this.homePosition.z ) < this.radius && Math.abs( p.y - this.homePosition.y ) < 2.5;
 
 	}
 
-	// idle motion: breathing, a slow weight shift, turning toward the player when near
-	update( dt, lookAt = null ) {
+	applyRoutine( env ) {
+
+		if ( ! this.id ) return null;
+		const r = getNpcRoutine( this.id, env );
+		if ( ! r ) return null;
+		const changed = ! this.routine || this.routine.phase !== r.phase;
+		this.routine = r;
+		if ( this.stall && r.localOffset ) {
+
+			const [ lx, ly, lz ] = r.localOffset;
+			const c = Math.cos( this.stall.yaw ), sn = Math.sin( this.stall.yaw );
+			const wx = this.stall.x + lx * c + lz * sn;
+			const wz = this.stall.z - lx * sn + lz * c;
+			const wy = this.stall.fixedY !== undefined
+				? this.stall.fixedY
+				: ( this.stall.terrain ? this.stall.terrain.heightAt( wx, wz ) + ly : this.homePosition.y + ly );
+			this._targetPos.set( wx, wy, wz );
+			this._targetYaw = this.stall.yaw + ( r.yawDelta || 0 );
+
+		}
+		if ( changed ) {
+
+			this._animTimer = 0; // adopt the new routine's mood promptly
+
+		}
+		return r;
+
+	}
+
+	getDialogue( ctx = {} ) {
+
+		if ( ! this.id ) return null;
+		return getNpcDialogue( this.id, ctx );
+
+	}
+
+	_pickClip( pool, fallback, current ) {
+
+		const c = this.character;
+		if ( ! c ) return fallback;
+		const valid = Array.isArray( pool ) ? pool.filter( ( name ) => c.clipDuration( name ) > 0 ) : [];
+		if ( ! valid.length ) return fallback;
+		if ( valid.length === 1 ) return valid[ 0 ];
+		const others = valid.filter( ( name ) => name !== current );
+		const list = others.length ? others : valid;
+		return list[ Math.floor( Math.random() * list.length ) ];
+
+	}
+
+	// idle motion: routine stance glide, breathing, weight shift, varied skeletal clips, and turning toward the player
+	update( dt, lookAt = null, env = null ) {
 
 		this._t += dt;
+		if ( this._greetCooldown > 0 ) this._greetCooldown = Math.max( 0, this._greetCooldown - dt );
+		if ( env && this.id ) this.applyRoutine( env );
+
+		// smoothly glide between stall-local routine spots (never abrupt teleports)
+		if ( this._targetPos && this.position ) {
+
+			const kPos = 1 - Math.exp( - dt * 2.2 );
+			this.position.lerp( this._targetPos, kPos );
+			this.group.position.copy( this.position );
+			const dYaw = Math.atan2( Math.sin( this._targetYaw - this.yaw ), Math.cos( this._targetYaw - this.yaw ) );
+			this.yaw += dYaw * kPos;
+			this.group.rotation.y = this.yaw;
+
+		}
+
 		let want = 0;
 		if ( lookAt ) {
 
@@ -104,13 +183,38 @@ export class Vendor {
 			}
 
 			const near = d2 < ( this.radius + 3 ) ** 2;
-			if ( near && ! this._near && K.greet && ! this.talking ) c.play( K.greet, { fade: 0.35, loop: false } );
+			if ( near && ! this._near && K.greet && ! this.talking && this._greetCooldown <= 0 ) {
+
+				c.play( K.greet, { fade: 0.35, loop: false } );
+				this._greetCooldown = 25;
+
+			}
 			this._near = near;
 			const busy = c.current === K.greet;
 			if ( ! busy ) {
 
-				const want = this.talking ? K.talk : K.idle;
-				if ( c.current !== want ) c.play( want, { fade: 0.6 } );
+				this._animTimer -= dt;
+				if ( this.talking ) {
+
+					if ( ! this._activeTalk || this._animTimer <= 0 || c.current === this._activeIdle ) {
+
+						this._activeTalk = this._pickClip( this.routine?.talkClips, K.talk, this._activeTalk );
+						this._animTimer = 5 + Math.random() * 4;
+
+					}
+					if ( c.current !== this._activeTalk ) c.play( this._activeTalk, { fade: 0.55 } );
+
+				} else {
+
+					if ( ! this._activeIdle || this._animTimer <= 0 || c.current === this._activeTalk ) {
+
+						this._activeIdle = this._pickClip( this.routine?.idleClips, K.idle, this._activeIdle );
+						this._animTimer = 7 + Math.random() * 7;
+
+					}
+					if ( c.current !== this._activeIdle ) c.play( this._activeIdle, { fade: 0.65 } );
+
+				}
 
 			}
 

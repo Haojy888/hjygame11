@@ -25,6 +25,7 @@ export const PATTERN = {
 	silverside: 0, chromis: 1, grunt: 2, yellowtail: 3, tang: 4, sergeant: 5, wrasse: 6, parrot: 7,
 	angel: 8, barracuda: 9, redSnapper: 10, grouper: 11, tuna: 12, mahi: 13, mullet: 14, needlefish: 15,
 	jack: 16, tarpon: 17, stingray: 18, eagleRay: 19, turtle: 20,
+	blueMarlin: 21, swordfish: 22, sailfish: 23,
 };
 
 const spiny = ( from, to, rays, h, rake, notch = 0.16 ) => ( { from, to, rays, spiny: true, h, rake, notch } );
@@ -339,6 +340,57 @@ export const SPECIES = {
 		iris: 0xc0c0b0, irid: 0.3, metal: 0.8,
 	},
 
+	// Atlantic blue marlin: long spear bill, high anterior dorsal lobe tapering back, huge lunate tail
+	blueMarlin: {
+		pattern: PATTERN.blueMarlin, body: 0.83, sec: 2.0,
+		top: [ [ 0, 0.002 ], [ 0.14, 0.006 ], [ 0.21, 0.014 ], [ 0.27, 0.052 ], [ 0.36, 0.095 ], [ 0.48, 0.104 ], [ 0.64, 0.084 ], [ 0.8, 0.052 ], [ 0.93, 0.025 ], [ 1, 0.018 ] ],
+		bot: [ [ 0, 0.0015 ], [ 0.14, 0.004 ], [ 0.21, 0.012 ], [ 0.27, 0.044 ], [ 0.36, 0.082 ], [ 0.48, 0.092 ], [ 0.64, 0.072 ], [ 0.8, 0.044 ], [ 0.93, 0.022 ], [ 1, 0.016 ] ],
+		wid: [ [ 0, 0.002 ], [ 0.14, 0.005 ], [ 0.22, 0.016 ], [ 0.32, 0.046 ], [ 0.48, 0.058 ], [ 0.68, 0.044 ], [ 0.86, 0.026 ], [ 1, 0.016 ] ],
+		mouth: { corner: 0.27, y: - 0.012, tip: 0.0, protrude: - 0.08 },
+		eye: { u: 0.25, y: 0.016, r: 0.015 }, opercle: 0.36,
+		scales: 0.006, scaleVis: 0.15, lateral: 0.28, arch: 0.12,
+		dorsal: [ soft( 0.34, 0.82, 34, [ [ 0, 0.07 ], [ 0.1, 0.145 ], [ 0.28, 0.06 ], [ 0.8, 0.028 ], [ 1, 0.016 ] ], [ 0.35, 0.95 ] ), soft( 0.85, 0.93, 7, [ [ 0, 0.04 ], [ 1, 0.018 ] ], [ 0.6, 1.0 ] ) ],
+		anal: [ soft( 0.68, 0.8, 12, [ [ 0, 0.085 ], [ 0.25, 0.06 ], [ 1, 0.02 ] ], [ 0.55, 0.95 ] ), soft( 0.85, 0.93, 6, [ [ 0, 0.036 ], [ 1, 0.016 ] ], [ 0.6, 1.0 ] ) ],
+		pectoral: { u: 0.37, y: - 0.035, len: 0.19, base: 0.025, rays: 18, shape: 'falcate', spread: 0.4 },
+		pelvic: { u: 0.38, len: 0.11, rays: 4 },
+		caudal: { shape: 'lunate', len: 0.17, span: 0.28, fork: 0.22, rays: 21 },
+		iris: 0x98b4d8, irid: 0.85, metal: 0.55,
+	},
+
+	// swordfish: long flat sword bill, tall crescent first dorsal fin, stout torpedo trunk
+	swordfish: {
+		pattern: PATTERN.swordfish, body: 0.84, sec: 2.05,
+		top: [ [ 0, 0.002 ], [ 0.22, 0.006 ], [ 0.28, 0.018 ], [ 0.35, 0.068 ], [ 0.46, 0.106 ], [ 0.58, 0.102 ], [ 0.72, 0.076 ], [ 0.86, 0.04 ], [ 0.95, 0.022 ], [ 1, 0.018 ] ],
+		bot: [ [ 0, 0.0015 ], [ 0.22, 0.004 ], [ 0.28, 0.016 ], [ 0.35, 0.056 ], [ 0.46, 0.092 ], [ 0.58, 0.088 ], [ 0.72, 0.064 ], [ 0.86, 0.034 ], [ 0.95, 0.02 ], [ 1, 0.016 ] ],
+		wid: [ [ 0, 0.003 ], [ 0.22, 0.007 ], [ 0.29, 0.022 ], [ 0.42, 0.062 ], [ 0.56, 0.068 ], [ 0.74, 0.048 ], [ 0.9, 0.024 ], [ 1, 0.016 ] ],
+		mouth: { corner: 0.34, y: - 0.014, tip: 0.0, protrude: - 0.14 },
+		eye: { u: 0.315, y: 0.02, r: 0.021 }, opercle: 0.42,
+		scales: 0.0, scaleVis: 0.0, lateral: 0.25, arch: 0.08,
+		dorsal: [ soft( 0.41, 0.54, 16, [ [ 0, 0.06 ], [ 0.22, 0.175 ], [ 0.65, 0.08 ], [ 1, 0.018 ] ], [ 0.35, 0.95 ] ), soft( 0.84, 0.91, 5, [ [ 0, 0.035 ], [ 1, 0.015 ] ], [ 0.6, 1.0 ] ) ],
+		anal: [ soft( 0.7, 0.79, 10, [ [ 0, 0.095 ], [ 0.35, 0.065 ], [ 1, 0.02 ] ], [ 0.55, 0.95 ] ), soft( 0.85, 0.91, 5, [ [ 0, 0.03 ], [ 1, 0.014 ] ], [ 0.6, 1.0 ] ) ],
+		pectoral: { u: 0.43, y: - 0.042, len: 0.18, base: 0.024, rays: 16, shape: 'falcate', spread: 0.38 },
+		pelvic: { u: 0.45, len: 0.01, rays: 3 },
+		caudal: { shape: 'lunate', len: 0.16, span: 0.27, fork: 0.2, rays: 21 },
+		iris: 0x7098c8, irid: 0.75, metal: 0.6,
+	},
+
+	// Atlantic sailfish: slender bill and dramatic towering sail-like spotted dorsal fin
+	sailfish: {
+		pattern: PATTERN.sailfish, body: 0.82, sec: 1.95,
+		top: [ [ 0, 0.002 ], [ 0.16, 0.005 ], [ 0.23, 0.014 ], [ 0.3, 0.048 ], [ 0.42, 0.076 ], [ 0.56, 0.078 ], [ 0.72, 0.062 ], [ 0.86, 0.038 ], [ 0.95, 0.022 ], [ 1, 0.017 ] ],
+		bot: [ [ 0, 0.0015 ], [ 0.16, 0.004 ], [ 0.23, 0.012 ], [ 0.3, 0.042 ], [ 0.42, 0.068 ], [ 0.56, 0.07 ], [ 0.72, 0.056 ], [ 0.86, 0.034 ], [ 0.95, 0.02 ], [ 1, 0.015 ] ],
+		wid: [ [ 0, 0.002 ], [ 0.16, 0.005 ], [ 0.24, 0.014 ], [ 0.36, 0.036 ], [ 0.52, 0.042 ], [ 0.72, 0.032 ], [ 0.88, 0.02 ], [ 1, 0.014 ] ],
+		mouth: { corner: 0.29, y: - 0.01, tip: 0.0, protrude: - 0.09 },
+		eye: { u: 0.27, y: 0.014, r: 0.014 }, opercle: 0.36,
+		scales: 0.006, scaleVis: 0.15, lateral: 0.26, arch: 0.12,
+		dorsal: [ soft( 0.34, 0.83, 42, [ [ 0, 0.11 ], [ 0.18, 0.22 ], [ 0.48, 0.245 ], [ 0.76, 0.18 ], [ 0.94, 0.07 ], [ 1, 0.02 ] ], [ 0.25, 0.75 ] ), soft( 0.86, 0.93, 6, [ [ 0, 0.038 ], [ 1, 0.016 ] ], [ 0.6, 1.0 ] ) ],
+		anal: [ soft( 0.68, 0.79, 11, [ [ 0, 0.078 ], [ 0.3, 0.05 ], [ 1, 0.018 ] ], [ 0.55, 0.95 ] ), soft( 0.86, 0.93, 6, [ [ 0, 0.032 ], [ 1, 0.015 ] ], [ 0.6, 1.0 ] ) ],
+		pectoral: { u: 0.37, y: - 0.03, len: 0.18, base: 0.02, rays: 17, shape: 'falcate', spread: 0.38 },
+		pelvic: { u: 0.37, len: 0.19, rays: 4 },
+		caudal: { shape: 'lunate', len: 0.18, span: 0.27, fork: 0.22, rays: 21 },
+		iris: 0xa0bce0, irid: 0.9, metal: 0.55,
+	},
+
 	// rays and the turtle: geometry from CreatureGeometry.js; these entries only feed the skin table
 	stingray: { pattern: PATTERN.stingray, body: 1, eye: { u: 0.3, y: 0.05, r: 0.012 }, opercle: 0.4, mouth: { corner: 0.1, y: - 0.03, tip: - 0.03 }, lateral: 0, arch: 0, scales: 0, scaleVis: 0, iris: 0x606040, irid: 0, metal: 0 },
 	eagleRay: { pattern: PATTERN.eagleRay, body: 1, eye: { u: 0.2, y: 0.05, r: 0.014 }, opercle: 0.3, mouth: { corner: 0.1, y: - 0.03, tip: - 0.03 }, lateral: 0, arch: 0, scales: 0, scaleVis: 0, iris: 0x404040, irid: 0, metal: 0 },
@@ -370,4 +422,7 @@ export const SKIN = {
 	stingray: { back: 0x6c604c, flank: 0x7a6c56, belly: 0xd8d6d0, fin: 0x4c4236, edge: 0x8a7c66, rough: 0.5 },
 	eagleRay: { back: 0x14181e, flank: 0x1c2028, belly: 0xe0e2e2, fin: 0x101418, edge: 0x2a2e36, rough: 0.35 },
 	turtle: { back: 0x3e3220, flank: 0x86683a, belly: 0xc8b884, fin: 0x4a4238, edge: 0x9a9280, rough: 0.45 },
+	blueMarlin: { back: 0x0b265c, flank: 0x2c64a8, belly: 0xdce4ea, fin: 0x102854, edge: 0x3a76cc, rough: 0.26 },
+	swordfish: { back: 0x1b2436, flank: 0x5c6878, belly: 0xdbe0e4, fin: 0x1c222e, edge: 0x424d62, rough: 0.25 },
+	sailfish: { back: 0x122668, flank: 0x386ab0, belly: 0xe2e8ee, fin: 0x142c78, edge: 0x5488e8, rough: 0.26 },
 };

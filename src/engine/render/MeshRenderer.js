@@ -50,6 +50,8 @@ export class MeshRenderer {
 		// scene renderer sets false: pipelines compile in the background and a draw is skipped until
 		// its pipeline is ready (no first-use stalls)
 		this.syncPipelines = true;
+		// optional subtree predicate checked during precompiling (used for tiered shader precompile)
+		this.precompileFilter = null;
 
 	}
 
@@ -399,9 +401,11 @@ export class MeshRenderer {
 
 		// precompile: every mesh of the pass, hidden or not (builds all pipelines behind the loading screen)
 		const all = this.precompiling;
+		const preFilter = all ? this.precompileFilter : null;
 		const visit = ( o ) => {
 
 			if ( ! o.visible && ! all ) return;
+			if ( preFilter && ! preFilter( o ) ) return;
 			if ( o.isMesh && o.material && o.geometry && ( o.layers.mask & layerMask ) !== 0 && ( ! filter || filter( o ) ) && ( kind !== 'depth' || o.castShadow ) ) {
 
 				if ( all || ! cull || ! camera || o.frustumCulled === false || this._inFrustum( o ) ) {
@@ -476,6 +480,52 @@ export class MeshRenderer {
 			push( mats ? mats[ 0 ] : o.material, range.start, range.count );
 
 		}
+
+	}
+
+	// Queue async pipelines for every mesh under `root` for `pass` without issuing GPU draws
+	// or opening a render pass (used for background tiered shader warmup).
+	precompilePass( root, pass ) {
+
+		if ( ! root ) return 0;
+		pass = {
+			kind: 'main', late: false, colorFormats: [], depthFormat: null, depthCompare: 'greater-equal',
+			frameBlock: FrameUniforms, layerMask: 0xffffffff, ...pass,
+		};
+		pass.passKey = `${ pass.kind }.${ pass.late ? 1 : 0 }.${ pass.colorFormats.join( ',' ) }.${ pass.depthFormat }.${ pass.depthCompare }.${ pass.cullOverride || '' }.${ pass.defines ? JSON.stringify( pass.defines ) : '' }`;
+		const prevPre = this.precompiling, prevFilter = this.precompileFilter;
+		this.precompiling = true;
+		this.precompileFilter = null;
+		let queued = 0;
+		try {
+
+			const lists = this.collect( root, { ...pass, cull: false } );
+			const before = this.pipelines.size;
+			for ( const list of [ lists.opaque, lists.transparent ] ) {
+
+				for ( const it of list ) {
+
+					const { object: o, geometry: geo, material } = it;
+					if ( ! geo.attributes.position && ! geo.vertexCount && ! geo.indirect ) continue;
+					try {
+
+						const vl = this._cachedLayout( o, geo, material );
+						this._pipeline( material, vl, pass );
+
+					} catch { /* optional hidden mesh */ }
+
+				}
+
+			}
+			queued = this.pipelines.size - before;
+
+		} finally {
+
+			this.precompiling = prevPre;
+			this.precompileFilter = prevFilter;
+
+		}
+		return queued;
 
 	}
 

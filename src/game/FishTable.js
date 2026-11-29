@@ -31,9 +31,19 @@ export const FISH = {
 	tuna: { name: '黑鳍金枪鱼', sci: 'Thunnus atlanticus', lw: [ 0.0145, 3.0 ], model: 'tuna', habitat: { deep: 1 }, kg: [ 3, 14 ], price: 16, fight: 0.85, stamina: 16, time: 'dawnDusk', rarity: 0.5 },
 	mahi: { name: '鬼头刀', sci: 'Coryphaena hippurus', lw: [ 0.0079, 3.0 ], model: 'mahi', habitat: { deep: 0.8 }, kg: [ 4, 18 ], price: 14, fight: 0.8, stamina: 15, time: 'day', rarity: 0.4 },
 	tarpon: { name: '大海鲢', sci: 'Megalops atlanticus', lw: [ 0.0077, 3.02 ], model: 'tarpon', habitat: { pier: 0.35, bay: 0.5, shallows: 0.15 }, kg: [ 10, 45 ], price: 4, fight: 1, stamina: 24, time: 'night', rarity: 0.2 },
+	// Offshore legendary giants: procedural 3D billfish silhouettes & skins; bite only under offshore legendary conditions.
+	blueMarlin: { name: '大西洋蓝枪鱼', sci: 'Makaira nigricans', lw: [ 0.0042, 3.04 ], model: 'blueMarlin', habitat: { deep: 1 }, kg: [ 22, 68 ], price: 22, fight: 0.96, stamina: 26, time: 'day', rarity: 0.09, legendary: true,
+		requires: '远海深水 · 白天或雨天/大潮，使用路亚拟饵或鲜活饵鱼，在灯塔标记鱼群或巨影海域更易咬钩' },
+	swordfish: { name: '深海剑鱼', sci: 'Xiphias gladius', lw: [ 0.0048, 3.02 ], model: 'swordfish', habitat: { deep: 1 }, kg: [ 20, 62 ], price: 24, fight: 0.98, stamina: 27, time: 'night', rarity: 0.08, legendary: true,
+		requires: '远海深水 · 夜间或雷暴窗口，使用深海夜光饵或鲜活饵鱼' },
+	sailfish: { name: '大西洋旗鱼', sci: 'Istiophorus albicans', lw: [ 0.0036, 3.02 ], model: 'sailfish', habitat: { deep: 1 }, kg: [ 15, 48 ], price: 20, fight: 0.92, stamina: 23, time: 'dawnDusk', rarity: 0.11, legendary: true,
+		requires: '远海深水 · 黎明或黄昏，使用金属路亚拟饵或鲜活饵鱼' },
 };
 
-export const FISH_IDS = Object.keys( FISH );
+// Core 18 species backed by close-up and school GLB assets; legendary species use procedural 3D anatomy.
+export const ALL_FISH_IDS = Object.keys( FISH );
+export const LEGENDARY_FISH_IDS = ALL_FISH_IDS.filter( ( id ) => !! FISH[ id ].legendary );
+export const FISH_IDS = ALL_FISH_IDS.filter( ( id ) => ! FISH[ id ].legendary );
 
 // $ value of a fish; trophy-sized ones fetch a bit more per kg
 export function fishValue( id, kg ) {

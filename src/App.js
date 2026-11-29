@@ -8,7 +8,7 @@ import { Input } from './core/Input.js';
 import { CDLOD } from './core/CDLOD.js';
 import { G } from './core/Globals.js';
 import { Profiler } from './core/Profiler.js';
-import { AdaptiveResolution, QUALITY_PRESETS, loadGraphics, saveGraphics, renderScale } from './core/RenderQuality.js';
+import { AdaptiveResolution, QUALITY_PRESETS, loadGraphics, saveGraphics, loadGraphicsExtra, saveGraphicsExtra, renderScale } from './core/RenderQuality.js';
 import { SceneRenderer, LAYERS } from './core/SceneRenderer.js';
 import { DEPTH_FORMAT } from './engine/render/SceneRenderer.js';
 import { installDebugViews } from './core/DebugViews.js';
@@ -51,7 +51,7 @@ import { Caustics } from './ocean/Caustics.js';
 import { installUnderwaterLighting } from './ocean/UnderwaterLighting.js';
 import { RefractionPass } from './ocean/RefractionPass.js';
 import { installGroundBounce } from './materials/GroundBounce.js';
-import { LocalLights, addVillageLights, addBoatLights } from './materials/LocalLights.js';
+import { LocalLights, addVillageLights, addBoatLights, FLASH } from './materials/LocalLights.js';
 import { WaterQuery } from './ocean/WaterQuery.js';
 import { Breakers } from './ocean/Breakers.js';
 import { SurfFoam } from './ocean/SurfFoam.js';
@@ -78,6 +78,8 @@ import { SoundScape } from './audio/SoundScape.js';
 import { updateCameraVelocity, useStaticVelocity } from './post/CameraVelocity.js';
 
 const _up = new Vector3( 0, 1, 0 );
+const _moon = new Vector3();
+const _sunCol = new Color();
 
 export class App {
 
@@ -95,12 +97,14 @@ export class App {
 		};
 		this.adaptiveResolution = new AdaptiveResolution();
 		this.qs = new URLSearchParams( location.search );
+		this.precompileStats = { mode: 'essential', essential: 0, deferred: 0, whaleLoaded: false };
 
 	}
 
-	async init( onProgress = () => {} ) {
+	async init( onProgress = () => {}, onDetail = () => {} ) {
 
 		const qs = this.qs;
+		GPU.resetPipelineStats?.();
 		// report a stage, then let the page paint it before the (synchronous) stage work starts
 		const progress = async ( p, text, until ) => {
 
@@ -295,7 +299,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 		this.query = new WaterQuery( renderer, this.surface );
 
-		this.marineSnow = new MarineSnow( { fft: this.fft, query: this.query } );
+		this.marineSnow = new MarineSnow( { fft: this.fft, query: this.query, flash: FLASH } );
 		scene.add( this.marineSnow.mesh );
 
 		// ---- surf: plunging lips along the beach + spray particles (the breakers emit on the GPU;
@@ -313,19 +317,12 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		scene.add( this.airMotes.mesh );
 		this.boatCtl = new BoatController( { model: this.boat, query: this.query, terrain: this.terrainData, colliders: this.colliders } );
 		this.boatSpray = new BoatSpray( { boat: this.boatCtl, spray: this.spray } );
-		// humpback cruising the deep water around the island (model fetched from public/models/whale)
+		// humpback cruising the deep water around the island: in interactive play it streams in the
+		// background after entering the world (saving ~20 MB from the initial boot screen); ?bench /
+		// ?fullPrecompile waits for it upfront so automated shots remain deterministic.
 		this.whale = new Whale( { scene, terrain: this.terrainData, query: this.query, spray: this.spray } );
-		try {
-
-			await this.whale.load();
-			if ( this.reef && this.reef.setWhale ) this.reef.setWhale( this.whale ); // escort fish, foam and slick
-
-		} catch ( e ) {
-
-			console.warn( 'whale model failed to load', e );
-			this.whale = null;
-
-		}
+		const fullBoot = qs.has( 'bench' ) || qs.has( 'fullPrecompile' );
+		const whaleReady = fullBoot ? this.loadWhale() : null;
 
 		// interactive wake around the boat (Kelvin pattern, bow/stern waves, prop wash foam)
 		this.wake = new WakeSim( renderer, { terrainGPU: this.terrainGPU, boat: this.boatCtl, colliders: this.colliders } );
@@ -362,6 +359,11 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 		}
 		this.setRenderScale( this.settings.renderScale );
+		const extra = loadGraphicsExtra();
+		this.shadows.enabled = extra.shadows;
+		if ( this.waterMaterial?.params?.ssr ) this.waterMaterial.params.ssr.value = extra.ssr ? 1 : 0;
+		this.post.aaMode = extra.aa > 0 ? 'taa' : 'none';
+		if ( extra.aa > 0 ) this.post.taau.jitterPhaseOverride = extra.aa;
 
 		// ---------------------------------------------------------------- audio
 		// recorded field recordings (public/audio, credits in public/audio/CREDITS.md); ?noAudio turns it off
@@ -409,11 +411,32 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		window.__app = this;
 		this.gpu = GPU; // console / test access
 
+		if ( whaleReady ) await whaleReady;
 		// ---- compile pipelines asynchronously (keeps the page responsive), then prime a few
 		// frames behind the loading screen so any remaining first-use stalls happen there
 		// stage weights: in the browser the pipeline compile below takes far longer than everything before it
 		await progress( 0.36, '正在编译着色器…', 0.95 );
-		await this.precompile();
+		let lastDetailT = 0;
+		GPU.onPipelineProgress = ( done, total ) => {
+
+			const now = performance.now();
+			if ( done === total || now - lastDetailT >= 50 ) {
+
+				lastDetailT = now;
+				onDetail( done, total );
+
+			}
+
+		};
+		try {
+
+			await this.precompile( { mode: fullBoot ? 'all' : 'essential' } );
+
+		} finally {
+
+			GPU.onPipelineProgress = null;
+
+		}
 		await progress( 0.96, '正在预热渲染…' );
 		for ( let i = 0; i < 2; i ++ ) {
 
@@ -424,11 +447,111 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 	}
 
-	// Build every pipeline up front, then wait for the GPU (keeps first-use compiles behind the loading
-	// screen). The precompile frame visits every mesh of every pass, hidden or out of view, and the
-	// pipelines compile in parallel in the background (GPU.renderPipeline); the refraction pass and
-	// the hull mask are forced on so their variants are built too.
-	async precompile() {
+	// Stream the offshore humpback whale once (idempotent) and asynchronously prewarm its pipelines.
+	loadWhale() {
+
+		if ( this._whalePromise ) return this._whalePromise;
+		if ( ! this.whale ) return Promise.resolve( null );
+		this._whalePromise = this.whale.load().then( () => {
+
+			this.precompileStats.whaleLoaded = true;
+			if ( this.reef && this.reef.setWhale ) this.reef.setWhale( this.whale ); // escort fish, foam and slick
+			if ( this._renderStarted ) this.prewarmObject( this.whale.group );
+			return this.whale;
+
+		} ).catch( ( e ) => {
+
+			console.warn( 'whale model failed to load', e );
+			this.whale = null;
+			return null;
+
+		} );
+		return this._whalePromise;
+
+	}
+
+	// Distant / storm / deep-sea subtrees that are never visible at spawn and can safely prewarm
+	// asynchronously on worker threads right after the world appears.
+	deferredPrecompileRoots() {
+
+		return [
+			this.abyssScene?.group,
+			this.abyssAssets?.group,
+			this.wreckScene?.group,
+			this.deepBeast?.group,
+			this.rain?.group,
+			this.lightning?.group,
+			this.marineSnow?.mesh,
+			this.whale?.group,
+			this.game?.voyage?.world?.group,
+			this.game?.secrets?.world?.group,
+		].filter( Boolean );
+
+	}
+
+	// Queue WebGPU async render pipelines for a subtree across all active passes without stalling frames.
+	prewarmObject( root ) {
+
+		if ( ! root || ! this.engine?.meshRenderer || ! this.sceneRenderer ) return 0;
+		const mr = this.engine.meshRenderer, sr = this.sceneRenderer;
+		let added = 0;
+		if ( this.shadows?.cascades?.length ) added += mr.precompilePass( root, {
+			label: 'prewarm shadow', kind: 'depth', depthFormat: 'depth32float', depthCompare: 'less-equal',
+			layerMask: this.shadows.layerMask, depthBias: 2, depthBiasSlopeScale: 1.5, frameBlock: this.shadows.cascades[ 0 ].block,
+		} );
+		added += mr.precompilePass( root, {
+			label: 'prewarm opaque', kind: 'main', late: false, colorFormats: sr.sceneRT.formats,
+			depthFormat: DEPTH_FORMAT, depthCompare: 'greater-equal', layerMask: 1 << LAYERS.OPAQUE,
+		} );
+		if ( this.refraction ) {
+
+			this.refraction._clipY = G.seaLevel.value + 0.4;
+			added += mr.precompilePass( root, {
+				label: 'prewarm refraction', kind: 'color', late: false, colorFormats: this.refraction.target.formats,
+				depthFormat: DEPTH_FORMAT, depthCompare: 'greater-equal', layerMask: 1 << LAYERS.OPAQUE,
+				filter: this.refraction._filter, defines: this.refraction._defines, frameBlock: this.refraction.block,
+			} );
+
+		}
+		added += mr.precompilePass( root, {
+			label: 'prewarm transparent', kind: 'main', late: true, colorFormats: sr.sceneRT.formats,
+			depthFormat: DEPTH_FORMAT, depthCompare: 'greater-equal', layerMask: ( 1 << LAYERS.WATER ) | ( 1 << LAYERS.TRANSPARENT ),
+		} );
+		this.precompileStats.deferred += added;
+		return added;
+
+	}
+
+	// Spread Tier-2 deferred shader warmup across idle slices after startup, then stream the whale.
+	scheduleBackgroundWarmup() {
+
+		if ( this._bgWarmupStarted ) return;
+		this._bgWarmupStarted = true;
+		const roots = this.deferredPrecompileRoots();
+		let idx = 0;
+		const schedule = typeof requestIdleCallback === 'function'
+			? ( fn ) => requestIdleCallback( fn, { timeout: 600 } )
+			: ( fn ) => setTimeout( fn, 80 );
+		const step = () => {
+
+			if ( idx < roots.length ) {
+
+				this.prewarmObject( roots[ idx ++ ] );
+				schedule( step );
+				return;
+
+			}
+			this.loadWhale();
+
+		};
+		schedule( step );
+
+	}
+
+	// Build pipelines up front, then wait for the GPU (keeps first-use compiles behind the loading
+	// screen). `mode = 'essential'` skips distant/rare Tier-2 subtrees during boot so the player enters
+	// the island faster while `scheduleBackgroundWarmup()` warms Tier-2 asynchronously in the background.
+	async precompile( { mode = 'all' } = {} ) {
 
 		const mr = this.engine.meshRenderer;
 		const refr = this.refraction.enabled;
@@ -444,6 +567,8 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 		await GPU.pipelinesReady();
 		mr.precompiling = true;
+		const skip = mode === 'essential' ? new Set( this.deferredPrecompileRoots() ) : null;
+		mr.precompileFilter = skip && skip.size ? ( o ) => ! skip.has( o ) : null;
 		this.refraction.enabled = true;
 		const sr = this.sceneRenderer, hm = sr.hullMaskRT;
 		if ( sr.hullMasks.length ) mr.render( sr.hullMaskScene, {
@@ -468,7 +593,10 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 
 		this.waterMaterial.hullOverride = null;
 		mr.precompiling = false;
+		mr.precompileFilter = null;
 		this.refraction.enabled = refr;
+		this.precompileStats.mode = mode;
+		this.precompileStats.essential = mr.pipelines.size;
 		await GPU.pipelinesReady();
 		await GPU.queue.onSubmittedWorkDone();
 
@@ -486,7 +614,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		const night = MathUtils.smoothstep( - dir.y, 0.02, 0.18 );
 		G.night.value = night;
 		this.sky.starIntensity.value = night;
-		const moon = new Vector3( - dir.x, Math.abs( dir.y ) * 0.8 + 0.25, - dir.z ).normalize();
+		const moon = _moon.set( - dir.x, Math.abs( dir.y ) * 0.8 + 0.25, - dir.z ).normalize();
 		this.sky.moonDir.value.copy( moon );
 
 		// key light: the sun until it is well below the horizon (it gives no direct light in
@@ -504,10 +632,9 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		const sunUp = sunTrue.y > - 0.07; // same switch as updateSun()
 		const T = a.sunTransmittance;
 		const horizonFade = MathUtils.smoothstep( sunTrue.y, - 0.03, 0.02 );
-		let c;
-		if ( sunUp ) c = new Color( T[ 0 ], T[ 1 ], T[ 2 ] ).multiplyScalar( SUN_ILLUMINANCE * horizonFade );
-		else c = new Color( 0.6, 0.7, 1.0 ).multiplyScalar( 0.12 * G.night.value );
-		G.sunColor.value.copy( c );
+		if ( sunUp ) _sunCol.setRGB( T[ 0 ], T[ 1 ], T[ 2 ] ).multiplyScalar( SUN_ILLUMINANCE * horizonFade );
+		else _sunCol.setRGB( 0.6, 0.7, 1.0 ).multiplyScalar( 0.12 * G.night.value );
+		G.sunColor.value.copy( _sunCol );
 		const irr = a.skyIrradiance;
 		const nightAmb = 0.012 * G.night.value;
 		G.skyIrradiance.value.setRGB( irr[ 0 ] + nightAmb * 0.6, irr[ 1 ] + nightAmb * 0.7, irr[ 2 ] + nightAmb );
@@ -770,6 +897,49 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 	persistRenderQuality() {
 
 		saveGraphics( { preset: this.settings.qualityPreset, targetFPS: this.settings.targetFPS, renderScale: this._photoScale ?? this.settings.renderScale } );
+
+	}
+
+	persistGraphicsExtra() {
+
+		saveGraphicsExtra( {
+			shadows: this.shadows?.enabled !== false,
+			ssr: ( this.waterMaterial?.params?.ssr?.value ?? 1 ) > 0.5,
+			aa: this.post?.aaMode === 'none' ? 0 : ( this.post?.taau?.jitterPhaseOverride ?? 8 ),
+		} );
+
+	}
+
+	applyLowPowerProfile() {
+
+		this.setQualityPreset( 'smooth' );
+		this.setTargetFPS( 30 );
+		if ( this.shadows ) this.shadows.enabled = false;
+		if ( this.waterMaterial?.params?.ssr ) this.waterMaterial.params.ssr.value = 0;
+		if ( this.post ) {
+
+			this.post.aaMode = 'taa';
+			if ( this.post.taau ) this.post.taau.jitterPhaseOverride = 4;
+			if ( this.post.motionBlur ) this.post.motionBlur.shutter.value = 0;
+
+		}
+		this.persistGraphicsExtra();
+
+	}
+
+	resetGraphicsProfile() {
+
+		this.setQualityPreset( 'balanced' );
+		this.setTargetFPS( 60 );
+		if ( this.shadows ) this.shadows.enabled = true;
+		if ( this.waterMaterial?.params?.ssr ) this.waterMaterial.params.ssr.value = 1;
+		if ( this.post ) {
+
+			this.post.aaMode = 'taa';
+			if ( this.post.taau ) this.post.taau.jitterPhaseOverride = 8;
+
+		}
+		this.persistGraphicsExtra();
 
 	}
 

@@ -54,6 +54,7 @@ export class VoyageController {
 
 		const g = this.game;
 		if ( ! this.aboard || ! this.available( true ) || ! g.hud ) return false;
+		g.hud.setInventoryTab?.( 'voyage', false );
 		g.hud.toggleInventory( true );
 		const details = g.hud.inv?.querySelector( 'details.gm-radio' );
 		if ( details ) { details.open = true; details.querySelector?.( 'summary' )?.focus(); details.scrollIntoView?.( { block: 'nearest' } ); }
@@ -129,11 +130,19 @@ export class VoyageController {
 	offer() {
 
 		const g = this.game, p = g.app.player.position;
-		const sites = EVENT_SITES.map( ( site, index ) => ( { index, distance: Math.hypot( site.x - p.x, site.z - p.z ) } ) ).filter( ( site ) => site.distance > 20 && site.distance < 350 );
+		const deep = g.state.isGroundUnlocked( 'deep' );
+		const sites = EVENT_SITES.map( ( site, index ) => ( { index, distance: Math.hypot( site.x - p.x, site.z - p.z ) } ) )
+			.filter( ( site ) => ( deep || site.index < 3 ) && site.distance > 20 && site.distance < 420 );
 		if ( ! sites.length ) return false;
-		const hour = g.hour, types = hour >= 17 || hour < 6 ? [ 'shoal', 'drift', 'supply' ] : [ 'supply', 'drift' ];
+		const hour = g.hour;
+		// Keep 'shoal' at index 0 for dusk/night and 'supply' at index 0 for daytime.
+		const types = hour >= 17 || hour < 6
+			? ( deep ? [ 'shoal', 'drift', 'supply', 'legendHunt', 'stormBeacon', 'pelagicBurst' ] : [ 'shoal', 'drift', 'supply', 'stormBeacon', 'pelagicBurst' ] )
+			: ( deep ? [ 'supply', 'drift', 'legendHunt', 'pelagicBurst', 'stormBeacon' ] : [ 'supply', 'drift', 'pelagicBurst', 'stormBeacon' ] );
 		const rand = () => Math.min( 0.999999, Math.max( 0, this.random() || 0 ) );
-		const type = types[ Math.floor( rand() * types.length ) ], site = sites[ Math.floor( rand() * sites.length ) ].index;
+		const type = types[ Math.floor( rand() * types.length ) ];
+		let site = sites[ Math.floor( rand() * sites.length ) ].index;
+		if ( type === 'legendHunt' && sites.some( ( s ) => s.index === 3 ) ) site = 3;
 		if ( ! g.state.voyageAction( 'offer', { type, site, hour } ) ) return false;
 		g.toast( `电台收到：${ EVENT_TYPES[ type ].name } · 按 B 回应，未回应也可继续自己的航程`, 6000 ); return true;
 
@@ -190,13 +199,30 @@ export class VoyageController {
 
 		const g = this.game, a = g.app, event = g.state.voyage.event;
 		if ( ! event?.accepted || ! this.aboard ) return;
-		const point = V( EVENT_SITES[ event.site ], event.type === 'shoal' ? - 1.6 : 0.6 + this.world.eventSurfaceY );
-		if ( ! subjectVisible( a, point, event.type === 'shoal' ? 14 : 8, 0.45, a.player.position ) ) return;
+		const wide = [ 'shoal', 'legendHunt', 'pelagicBurst' ].includes( event.type );
+		const point = V( EVENT_SITES[ event.site ], event.type === 'shoal' ? - 1.6 : wide ? - 0.8 : 0.6 + this.world.eventSurfaceY );
+		if ( ! subjectVisible( a, point, wide ? 15 : 9, 0.45, a.player.position ) ) return;
 		const moving = a.boatCtl.velocity.length() > 0.9;
 		if ( moving ) { a.player.prompt = { key: '停船', text: '靠近电台目标 · 降低船速再互动' }; return; }
 		if ( event.type === 'supply' && g.state.fuelL < 10 ) { a.player.prompt = { key: '柴油不足', text: '需要 5 升转交，并留下至少 5 升自用；可稍后再来' }; return; }
-		a.player.prompt = { key: 'G', text: event.type === 'supply' ? '转交 5 升柴油 · 获得 $30 油费' : event.type === 'drift' ? '收好旧信箱 · 获得 $15 整理费' : '记下黄昏鱼群的见闻' };
-		if ( a.input.hit( 'KeyG' ) && g.state.voyageAction( 'finish', { serial: event.serial, hour: g.hour } ) ) g.toast( event.type === 'supply' ? '海燕号：“收到了，多谢！回程一路平安。”' : event.type === 'drift' ? '信箱里是旧海图与平安家书 · 见闻已记入电台日志' : '银色小鱼在船边转过一圈 · 见闻已记入电台日志', 5000 );
+		const prompts = {
+			supply: '转交 5 升柴油 · 获得 $30 油费',
+			drift: '收好旧信箱 · 获得 $15 整理费',
+			shoal: '记下黄昏鱼群的见闻',
+			legendHunt: '回报远海巨影坐标 · 获得 $40 赏金（也可先在此下竿）',
+			stormBeacon: '校准气象浮标传感器 · 获得 $35 维护费',
+			pelagicBurst: '记录沸腾饵球坐标 · 获得 $25 见闻费',
+		};
+		const toasts = {
+			supply: '海燕号：“收到了，多谢！回程一路平安。”',
+			drift: '信箱里是旧海图与平安家书 · 见闻已记入电台日志',
+			shoal: '银色小鱼在船边转过一圈 · 见闻已记入电台日志',
+			legendHunt: '老船长频道：“多谢坐标！+$40 已转入账簿，这片深水此刻传奇巨物活跃。”',
+			stormBeacon: '海湾七号：“传感器读数恢复正常！+$35 维护费已到账。”',
+			pelagicBurst: '乔：“沸腾饵球记下了！+$25 见闻费已到账，趁鱼群没散还能下竿。”',
+		};
+		a.player.prompt = { key: 'G', text: prompts[ event.type ] || '记录海上遭遇' };
+		if ( a.input.hit( 'KeyG' ) && g.state.voyageAction( 'finish', { serial: event.serial, hour: g.hour } ) ) g.toast( toasts[ event.type ] || '见闻已记入电台日志', 5000 );
 
 	}
 

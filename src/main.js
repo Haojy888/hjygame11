@@ -1,7 +1,5 @@
 import './core/BenchSeed.js';
-import { App } from './App.js';
 import { UI } from './ui/UI.js';
-import { AppUI } from './ui/AppUI.js';
 
 // ?bench runs in background tabs too (automation): rAF does not fire in a hidden page
 if ( /[?&]bench\b/.test( location.search ) ) {
@@ -13,11 +11,13 @@ if ( /[?&]bench\b/.test( location.search ) ) {
 }
 
 const ui = new UI();
-const app = new App();
 window.__ui = ui;
+ui.setLoading( 0.01, '正在载入游戏引擎…' );
 
-app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async () => {
+Promise.all( [ import( './App.js' ), import( './ui/AppUI.js' ) ] ).then( async ( [ { App }, { AppUI } ] ) => {
 
+	const app = new App();
+	await app.init( ( p, text, until ) => ui.setLoading( p, text, until ), ( done, total ) => ui.setLoadingDetail( done, total ) );
 	app.ui = new AppUI( app, ui );
 	ui.setLoading( 1, '准备就绪' );
 	await ui.hideLoader();
@@ -31,7 +31,12 @@ app.init( ( p, text, until ) => ui.setLoading( p, text, until ) ).then( async ()
 		if ( app.qs.has( 'wdbg' ) && app.waterMaterial ) app.waterMaterial.debugMode.value = Number( app.qs.get( 'wdbg' ) );
 		if ( app.qs.has( 'shots' ) ) window.__job = window.__bench.shots( app.qs.get( 'shots' ).split( ',' ), { tag: app.qs.get( 'tag' ) || 'shot', dt: Number( app.qs.get( 'dt' ) ) || 0, seq: Number( app.qs.get( 'seq' ) ) || 1, every: Number( app.qs.get( 'every' ) ) || 1 } );
 
-	} else app.start();
+	} else {
+
+		app.start();
+		app.scheduleBackgroundWarmup?.();
+
+	}
 	ui.showStartOverlay( () => {
 
 		app.input.requestLock();

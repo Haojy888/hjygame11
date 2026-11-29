@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from '../engine/index.js';
 import { FishProps } from '../world/fish/FishProps.js';
 import { SPECIES } from '../world/fish/FishSpecies.js';
-import { FISH, FISH_IDS, fishLengthCm } from './FishTable.js';
+import { FISH, ALL_FISH_IDS, fishLengthCm } from './FishTable.js';
 
 // Real fish (the world's fish models and wet skin, world/fish/FishProps) for the game:
 //  - the fish you just landed, hanging from the line by the gills and flapping, for a moment
@@ -32,7 +32,7 @@ export class CatchDisplay {
 		this.slot = {};
 		let i = 0;
 		_f.makeTranslation( PARK.x, PARK.y, PARK.z );
-		for ( const id of FISH_IDS ) {
+		for ( const id of ALL_FISH_IDS ) {
 
 			const model = FISH[ id ].model;
 			fp.add( 'whole', model, _f, 'gill', 0.3, { anchor: FishProps.gillAnchor( model ), cloudy: 0.1, wet: 1 } );

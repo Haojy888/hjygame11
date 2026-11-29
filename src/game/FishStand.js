@@ -48,6 +48,7 @@ export class FishStand {
 		// (local z 0.12: clear of the shelf at -0.78..-0.48 and the counter top from 0.58)
 		const local = new Vector3( 0.2, 0, 0.12 ).applyAxisAngle( new Vector3( 0, 1, 0 ), STAND.yaw );
 		this.vendor = new Vendor( {
+			id: 'joe',
 			name: '乔 · 鱼贩',
 			kind: 'buyer',
 			position: new Vector3( STAND.x + local.x, y + STALL_FLOOR, STAND.z + local.z ),
@@ -56,6 +57,7 @@ export class FishStand {
 			greeting: '让我看看你钓到了什么。价格公道，现款结算。',
 			idle: '没鱼可卖？码头附近的蓝纹石鲈正咬钩呢。',
 			material: this.material,
+			stall: { x: STAND.x, y, z: STAND.z, yaw: STAND.yaw, fixedY: y + STALL_FLOOR },
 			// realistic character (Rocketbox, MIT): the stand-in shows until it has loaded
 			character: { url: ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/characters/joe.glb', idle: 'idle_neutral_01', talk: 'gestic_talk_relaxed_01', greet: 'wave_01' },
 		} );

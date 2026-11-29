@@ -2,13 +2,14 @@
 // at the surface (from the air) and underwater (side view), plus a close-up of the head.
 //   node test/life-whale.mjs [outDir]
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { setupLife, groundMesh } from './life-harness.mjs';
 import * as E from '../src/engine/index.js';
 
 const OUT = process.argv[ 2 ] || '/tmp';
 const W = + ( process.env.W || 2560 ), H = + ( process.env.H || 1267 );
 // local files through fetch (the browser path of Whale.load / loadTexture)
-const ROOT = new URL( '../public', import.meta.url ).pathname;
+const ROOT = fileURLToPath( new URL( '../public', import.meta.url ) );
 globalThis.fetch = async ( url ) => {
 
 	const buf = readFileSync( ROOT + url );

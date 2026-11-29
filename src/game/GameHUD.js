@@ -1,7 +1,10 @@
-import { FISH, fishLengthCm } from './FishTable.js';
+import { FISH, FISH_IDS, ALL_FISH_IDS, LEGENDARY_FISH_IDS, fishLengthCm } from './FishTable.js';
 import { UPGRADES, nextLevel, FUEL_PRICE } from './Gear.js';
 import { FishPortrait } from './FishPortrait.js';
 import { ORDERS, CHAPTERS, GROUNDS, matchesOrder } from './Orders.js';
+import { BAITS, BAIT_IDS, hasBait, baitCountLabel } from './Baits.js';
+import { matchesBounty, bountyRankTitle } from './Bounties.js';
+import { fishingConditions } from './Bites.js';
 import { STORY_TITLE, storyObjective, storyDialogue, storyJournal } from './Story.js';
 import { SEA_JOURNAL_TITLE, seaJournalObjective, seaJournalEntries, seaJournalDialogue } from './SeaJournal.js';
 import { expeditionObjective, expeditionDialogue, expeditionEntries, FIELD_SUBJECTS } from './Expedition.js';
@@ -10,6 +13,7 @@ import { STATION_STEPS, STATION_ENTRIES, EVENT_TYPES, SALVAGE, RESTORATION_SITES
 import { BOATS } from './Boats.js';
 import { BoatWorkshop, WORKSHOP_CSS } from './BoatWorkshop.js';
 import { SECRET_SITES, secretHint } from './Secrets.js';
+import { SPYGLASS_TARGETS, SPYGLASS_TARGET_IDS, KEEPER_EPILOGUE, isLighthouseKeeperComplete } from './ExplorationLandmarks.js';
 
 function secretsStatusText( game ) {
 
@@ -133,6 +137,57 @@ const CSS = WORKSHOP_CSS + /* css */`
 .gm-fuel-bar > span { background: var(--tw-sun); }
 .gm-fuel.is-low .gm-fuel-bar > span { background: var(--tw-coral); }
 .gm-sonar-dots { letter-spacing: 1px; color: var(--tw-aqua); }
+.gm-sonar-extra { color: var(--tw-ink-2); font-size: var(--tw-fs-xs); max-width: calc(220 * var(--tw-u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-bait-gauge { color: var(--tw-sun); font-size: var(--tw-fs-sm); }
+.gm-bait-gauge b { color: var(--tw-sun); }
+.gm-panel.gm-inv-panel { width: calc(560 * var(--tw-u)); }
+.gm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--tw-3); padding-bottom: var(--tw-2); border-bottom: 1px solid var(--tw-line); flex-shrink: 0; }
+.gm-tab { display: inline-flex; align-items: center; gap: 5px; font: 600 var(--tw-fs-xs) var(--tw-font); color: var(--tw-ink-2); background: var(--tw-fill);
+	border: 1px solid var(--tw-line); border-radius: 999px; padding: 5px 11px; cursor: pointer; transition: background var(--tw-fast), border-color var(--tw-fast), color var(--tw-fast); }
+.gm-tab:hover { background: var(--tw-fill-2); color: var(--tw-ink); }
+.gm-tab[aria-selected='true'] { background: rgba(var(--tw-aqua-rgb), 0.18); border-color: var(--tw-aqua); color: var(--tw-aqua); }
+.gm-tab small { font-family: var(--tw-mono); opacity: 0.85; }
+.gm-tab-panel[hidden] { display: none; }
+.gm-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--tw-2); }
+.gm-chip { font: 500 var(--tw-fs-xs) var(--tw-font); color: var(--tw-ink-2); background: var(--tw-fill); border: 1px solid var(--tw-line);
+	border-radius: 999px; padding: 3px 9px; cursor: pointer; }
+.gm-chip[aria-pressed='true'] { background: rgba(var(--tw-sun-rgb), 0.18); border-color: var(--tw-sun); color: var(--tw-sun); }
+.gm-cond-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--tw-2) var(--tw-3); margin-bottom: var(--tw-2);
+	border: 1px solid var(--tw-line); border-radius: var(--tw-r-md); background: var(--tw-fill); font-size: var(--tw-fs-xs); color: var(--tw-ink-2); }
+.gm-cond-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: rgba(var(--tw-aqua-rgb), 0.16); color: var(--tw-aqua); font-weight: 600; }
+.gm-bait-bar { margin-bottom: var(--tw-2); padding: var(--tw-2) var(--tw-3); border: 1px solid var(--tw-line); border-radius: var(--tw-r-md); background: var(--tw-fill); }
+.gm-bait-bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--tw-2); margin-bottom: 6px; font-size: var(--tw-fs-xs); color: var(--tw-ink-2); }
+.gm-bait-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-fish-entry.is-locked { opacity: 0.72; border-style: dashed; }
+.gm-fish-entry.is-legendary { border-color: rgba(var(--tw-sun-rgb), 0.55); background: linear-gradient(180deg, rgba(var(--tw-sun-rgb), 0.1), var(--tw-fill)); }
+.gm-fish-silhouette { display: grid; place-items: center; width: 100%; aspect-ratio: 36 / 17; border-radius: 4px; background: rgba(8, 22, 34, 0.75); color: rgba(160, 210, 225, 0.45); }
+.gm-fish-entry.is-legendary .gm-fish-silhouette { color: rgba(245, 206, 120, 0.88); background: radial-gradient(circle at 50% 45%, rgba(40, 82, 130, 0.45), rgba(8, 18, 32, 0.9)); }
+.gm-fish-silhouette svg { width: 78%; height: 78%; }
+.gm-legend-tag { display: inline-block; margin-bottom: 3px; padding: 1px 6px; border-radius: 4px; background: rgba(var(--tw-sun-rgb), 0.22); color: var(--tw-sun); font-size: var(--tw-fs-xs); font-weight: 600; }
+.gm-backup-box { display: flex; flex-direction: column; gap: var(--tw-2); padding: var(--tw-3); border: 1px solid var(--tw-line); border-radius: var(--tw-r-md); background: var(--tw-fill); }
+.gm-backup-box p { margin: 0; font-size: var(--tw-fs-xs); color: var(--tw-ink-2); line-height: 1.6; }
+.gm-backup-actions { display: flex; flex-wrap: wrap; gap: var(--tw-2); align-items: center; }
+.gm-backup-box textarea { width: 100%; min-height: 96px; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--tw-line-2);
+	background: #0d202d; color: var(--tw-ink); font: 400 var(--tw-fs-xs) var(--tw-mono); resize: vertical; }
+.gm-backup-status { font-size: var(--tw-fs-xs); color: var(--tw-aqua); min-height: 1.2em; }
+.gm-backup-status.is-err { color: var(--tw-coral); }
+.gm-bounty-card { padding: var(--tw-2) var(--tw-3); margin-top: var(--tw-2); border: 1px solid var(--tw-line); border-radius: var(--tw-r-sm); background: rgba(8, 22, 32, 0.45); }
+.gm-bounty-card.is-active { border-color: var(--tw-sun); }
+.gm-bounty-card p { margin: 4px 0; font-size: var(--tw-fs-xs); color: var(--tw-ink-2); line-height: 1.5; }
+.gm-bounty-head { display: flex; justify-content: space-between; gap: var(--tw-2); align-items: baseline; }
+.gm-bounty-head b { color: var(--tw-ink); font-size: var(--tw-fs-sm); }
+.gm-bounty-head span { color: var(--tw-sun); font-family: var(--tw-mono); font-weight: 600; font-size: var(--tw-fs-sm); }
+.gm-spyglass { position: absolute; inset: 0; pointer-events: none; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+	padding: calc(28 * var(--tw-u)) var(--tw-edge); color: #f4ead6; font: 500 var(--tw-fs-sm) var(--tw-font);
+	background: radial-gradient(circle at 50% 50%, transparent 32%, rgba(4, 10, 16, 0.42) 48%, rgba(2, 6, 12, 0.96) 66%); }
+.gm-spyglass[hidden] { display: none; }
+.gm-spyglass-ring { position: absolute; left: 50%; top: 50%; width: min(68vh, 68vw); height: min(68vh, 68vw); transform: translate(-50%, -50%);
+	border-radius: 50%; border: 2px solid rgba(226, 194, 128, 0.45); box-shadow: inset 0 0 28px rgba(0,0,0,0.45); }
+.gm-spyglass-ring::before, .gm-spyglass-ring::after { content: ''; position: absolute; left: 50%; top: 50%; background: rgba(226, 194, 128, 0.35); }
+.gm-spyglass-ring::before { width: 22px; height: 1px; transform: translate(-50%, -50%); }
+.gm-spyglass-ring::after { width: 1px; height: 22px; transform: translate(-50%, -50%); }
+.gm-spyglass-top, .gm-spyglass-bot { position: relative; z-index: 2; padding: 6px 14px; border-radius: 999px; background: rgba(6, 16, 24, 0.72); border: 1px solid rgba(226, 194, 128, 0.35); text-align: center; }
+.gm-spyglass-target { color: #ffd98a; font-weight: 600; margin-top: 4px; }
 .gm-shop-row { display: grid; grid-template-columns: 1fr auto; gap: var(--tw-3); align-items: center; padding: var(--tw-2) 0; border-bottom: 1px solid var(--tw-line); }
 .gm-shop-row small { display: block; color: var(--tw-ink-3); font-size: var(--tw-fs-sm); margin-top: 2px; }
 .gm-shop-row .gm-have { color: var(--tw-ink-3); font-size: var(--tw-fs-sm); }
@@ -303,13 +358,17 @@ export class GameHUD {
 		style.textContent = CSS;
 		document.head.append( style );
 
-		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span></span>` );
+		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-bait-gauge"><span>鱼饵</span><b class="gm-bait-name">通用虾饵</b><span class="gm-bait-count">无限</span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span><span class="gm-sonar-extra"></span></span>` );
 		this.fuelEl = this.purse.querySelector( '.gm-fuel' );
 		this.fuelBar = this.purse.querySelector( '.gm-fuel-bar > span' );
 		this.fuelL = this.purse.querySelector( '.gm-fuel-l' );
 		this.sonarEl = this.purse.querySelector( '.gm-sonar' );
 		this.sonarD = this.purse.querySelector( '.gm-sonar-d' );
 		this.sonarDots = this.purse.querySelector( '.gm-sonar-dots' );
+		this.sonarExtra = this.purse.querySelector( '.gm-sonar-extra' );
+		this.baitEl = this.purse.querySelector( '.gm-bait-gauge' );
+		this.baitName = this.purse.querySelector( '.gm-bait-name' );
+		this.baitCount = this.purse.querySelector( '.gm-bait-count' );
 		this.moneyEl = this.purse.querySelector( '.gm-money' );
 		this.coolerEl = this.purse.querySelector( '.gm-cooler' );
 		this.coolerBar = this.purse.querySelector( '.gm-cooler-bar > span' );
@@ -343,17 +402,26 @@ export class GameHUD {
 		this.catchScrim = h( 'div', 'gm-catch-scrim' );
 		this.catchCard = h( 'div', 'gm-catch tw-glass' );
 		this.catchOpen = false;
+		this.spyglass = h( 'div', 'gm-spyglass', `<div class="gm-spyglass-ring"></div><div class="gm-spyglass-top"><span class="gm-spyglass-readout">灯塔望远镜 · 0° · 3.5×</span><div class="gm-spyglass-target"></div></div><div class="gm-spyglass-bot">转动鼠标远眺海面 · 滚轮变焦 · 对准目标按 G 标记坐标 · Esc 或再次按 G 退出</div>` );
+		this.spyglass.hidden = true;
+		this.spyglassReadout = this.spyglass.querySelector( '.gm-spyglass-readout' );
+		this.spyglassTarget = this.spyglass.querySelector( '.gm-spyglass-target' );
 		const hud = ui.hud || ui.root;
-		hud.append( this.catchScrim, this.purse, this.fight, this.bite, this.cast, this.dot, this.rescue, this.catchCard );
+		hud.append( this.catchScrim, this.spyglass, this.purse, this.fight, this.bite, this.cast, this.dot, this.rescue, this.catchCard );
 		this.orderCard = h( 'div', 'gm-order tw-glass' );
 		( hud.querySelector( '.tw-tl' ) || hud ).append( this.orderCard );
 
 		// panels (interactive)
-		this.inv = h( 'div', 'gm-panel tw-glass tw-interactive' );
+		this.inv = h( 'div', 'gm-panel gm-inv-panel tw-glass tw-interactive' );
 		this.stand = h( 'div', 'gm-panel tw-glass tw-interactive' );
 		ui.root.append( this.inv, this.stand );
 		this.invOpen = false;
 		this.standOpen = false;
+		this.invTab = 'catch';
+		this.fishFilter = 'all';
+		this.photoFilter = 'all';
+		this.catchSort = 'recent';
+		this._backupMsg = null;
 		this.workshop = new BoatWorkshop( this );
 		this._last = {};
 		game.state.onChange( () => this.refresh() );
@@ -397,11 +465,11 @@ export class GameHUD {
 		const fieldOpen = panel?.querySelector( 'details.gm-field-guide' )?.open || false;
 		const wreckDialogueOpen = panel?.querySelector( 'details.gm-expedition-dialogue' )?.open || false;
 		const surveyOpen = panel?.querySelector( 'details.gm-marine-survey' )?.open || false;
-		const voyageOpen = [ 'gm-radio', 'gm-cabin', 'gm-station-dialogue', 'gm-restoration', 'gm-secrets' ].map( ( cls ) => [ cls, panel?.querySelector( `details.${ cls }` )?.open || false ] );
+		const voyageOpen = [ 'gm-radio', 'gm-cabin', 'gm-station-dialogue', 'gm-restoration', 'gm-secrets', 'gm-bounty-board', 'gm-bait-shop', 'gm-keeper-log' ].map( ( cls ) => [ cls, panel?.querySelector( `details.${ cls }` )?.open || false ] );
 		const focused = typeof document !== 'undefined' && panel?.contains?.( document.activeElement ) ? document.activeElement : null;
-		const focusAttribute = focused && [ 'data-release', 'data-sell', 'data-all', 'data-buy', 'data-fuel', 'data-close', 'data-story', 'data-sea-journal', 'data-expedition', 'data-survey', 'data-survey-route', 'data-radio', 'data-exhibit', 'data-cabin-photo', 'data-station-return', 'data-restoration' ].find( ( name ) => focused.hasAttribute( name ) );
+		const focusAttribute = focused && [ 'data-release', 'data-sell', 'data-all', 'data-buy', 'data-buy-bait', 'data-equip-bait', 'data-bounty-accept', 'data-bounty-abandon', 'data-bounty-refresh', 'data-inv-tab', 'data-fish-filter', 'data-photo-filter', 'data-catch-sort', 'data-fuel', 'data-close', 'data-story', 'data-sea-journal', 'data-expedition', 'data-survey', 'data-survey-route', 'data-radio', 'data-exhibit', 'data-cabin-photo', 'data-station-return', 'data-restoration' ].find( ( name ) => focused.hasAttribute( name ) );
 		const focusSelector = focusAttribute ? `[${ focusAttribute }="${ focused.getAttribute( focusAttribute ) }"]`
-			: focused?.tagName === 'SUMMARY' ? [ 'gm-radio', 'gm-cabin', 'gm-station-dialogue', 'gm-restoration', 'gm-secrets', 'gm-marine-survey', 'gm-expedition-dialogue', 'gm-expedition-journal', 'gm-field-guide', 'gm-sea-dialogue', 'gm-sea-journal', 'gm-story-journal', 'gm-journey' ].find( ( cls ) => focused.parentElement?.classList.contains( cls ) ) : null;
+			: focused?.tagName === 'SUMMARY' ? [ 'gm-radio', 'gm-cabin', 'gm-station-dialogue', 'gm-restoration', 'gm-secrets', 'gm-bounty-board', 'gm-bait-shop', 'gm-keeper-log', 'gm-marine-survey', 'gm-expedition-dialogue', 'gm-expedition-journal', 'gm-field-guide', 'gm-sea-dialogue', 'gm-sea-journal', 'gm-story-journal', 'gm-journey' ].find( ( cls ) => focused.parentElement?.classList.contains( cls ) ) : null;
 		if ( this.invOpen ) this.renderInventory();
 		if ( this.standOpen ) this.vendor && this.vendor.kind === 'shop' ? this.renderShop() : this.renderStand();
 		const journey = panel?.querySelector( 'details.gm-journey' );
@@ -595,15 +663,23 @@ export class GameHUD {
 
 	}
 
-	fieldGuideMarkup() {
+	fieldGuideMarkup( flat = false ) {
 
 		const photos = this.game.state.fieldPhotos || {};
-		return `<details class="gm-journey gm-field-guide"><summary>▣ 水下摄影图鉴 · ${ Object.keys( photos ).length } / ${ Object.keys( FIELD_SUBJECTS ).length }</summary><p class="gm-sub">潜水时按 P 取景，将目标放在画面中间，再按 G 拍摄。按 P 返回后可查看、下载照片；每类保存一张。海星、海胆、海葵需靠近到约 3 米，按 M 查找观察潜点。</p><div class="gm-field-grid">${ Object.entries( FIELD_SUBJECTS ).map( ( [ id, subject ] ) => {
+		const filter = this.photoFilter || 'all';
+		const entries = Object.entries( FIELD_SUBJECTS ).filter( ( [ id ] ) => filter === 'all' || ( filter === 'taken' ? !! photos[ id ] : ! photos[ id ] ) );
+		const filters = `<div class="gm-filters" role="group" aria-label="摄影筛选">${ [
+			[ 'all', `全部 (${ Object.keys( FIELD_SUBJECTS ).length })` ],
+			[ 'taken', `已拍摄 (${ Object.keys( photos ).length })` ],
+			[ 'missing', `未拍摄 (${ Object.keys( FIELD_SUBJECTS ).length - Object.keys( photos ).length })` ],
+		].map( ( [ id, label ] ) => `<button type="button" class="gm-chip" data-photo-filter="${ id }" aria-pressed="${ filter === id }">${ label }</button>` ).join( '' ) }</div>`;
+		const body = `<p class="gm-sub">潜水时按 P 取景，将目标放在画面中间，再按 G 拍摄。已收录目标可随时再次对准按 G 重拍并保留更满意的新构图；按 P 返回后可查看或下载照片。</p>${ filters }<div class="gm-field-grid">${ entries.map( ( [ id, subject ] ) => {
 
 			const photo = photos[ id ];
 			return `<article class="gm-field-card"><b>${ subject.name }${ photo ? ' ✓' : '' }</b>${ photo ? `<img src="${ photo.image }" alt="拍摄的${ subject.name }" loading="lazy"><p>${ Math.floor( photo.hour ) }:${ String( Math.floor( photo.hour % 1 * 60 ) ).padStart( 2, '0' ) } · 水下约 ${ Math.max( 0, Math.round( - photo.y ) ) } 米</p><a href="${ photo.image }" download="潮汐海岸-${ id }.jpg">下载照片</a>` : '<p>尚未拍摄 · 期待下一次相遇</p>' }<p>${ subject.note }</p></article>`;
 
-		} ).join( '' ) }</div></details>`;
+		} ).join( '' ) || '<div class="gm-empty">当前筛选下没有条目。</div>' }</div>`;
+		return `<details class="gm-journey gm-field-guide" ${ flat ? 'open' : '' }><summary>▣ 水下摄影图鉴 · ${ Object.keys( photos ).length } / ${ Object.keys( FIELD_SUBJECTS ).length }</summary>${ body }</details>`;
 
 	}
 
@@ -612,9 +688,22 @@ export class GameHUD {
 		const s = this.game.state, order = s.currentOrder;
 		if ( ! order ) {
 
-			return `<div class="gm-order-head"><span>航程 ${ ORDERS.length } / ${ ORDERS.length }</span><b>全部完成</b></div>
+			const bounty = s.activeBounty;
+			if ( bounty ) {
+
+				const stock = s.inventory.filter( ( fish ) => matchesBounty( bounty, fish ) ).length;
+				const delivered = s.bounties?.delivered || 0;
+				return `<div class="gm-order-head"><span>港口悬赏 · 已完成 ${ s.bounties?.completed || 0 } 项</span><b>+$${ bounty.reward }</b></div>
+					<div class="gm-order-line"><span>${ bounty.title }</span><b>${ delivered } / ${ bounty.count }</b></div>
+					<div class="gm-order-goal">${ FISH[ bounty.species ].name } ≥ ${ bounty.minKg } kg · ${ bounty.count } 条</div>
+					<div class="gm-order-status ${ stock ? 'is-ready' : '' }">已交付 ${ delivered } / ${ bounty.count } 条 · 仓内合格 ${ stock } 条</div>
+					<div class="gm-order-hint">${ bounty.hint }</div>`;
+
+			}
+			const rank = bountyRankTitle( s.bounties?.completed || 0 );
+			return `<div class="gm-order-head"><span>航程 ${ ORDERS.length } / ${ ORDERS.length }</span><b>${ rank || '全部完成' }</b></div>
 				<div class="gm-order-line">潮汐大师 · 全部完成</div>
-				<div class="gm-order-hint">所有钓场已开放。继续钓鱼、出售渔获，挑战图鉴纪录吧！</div>`;
+				<div class="gm-order-hint">所有钓场已开放。可到乔的鱼摊接取港口轮换悬赏，或挑战远海三大传奇巨物！</div>`;
 
 		}
 
@@ -661,7 +750,7 @@ export class GameHUD {
 	}
 
 	// per frame
-	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, rescue = null } ) {
+	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, bait = null, rescue = null } ) {
 
 		if ( this.catchOpen ) this.catchCard.classList.toggle( 'is-loading', !! this.portrait?.loading );
 		if ( this.invOpen && this.game.secrets ) {
@@ -688,7 +777,19 @@ export class GameHUD {
 
 		}
 
-		// boat instruments in the purse: fuel while aboard, the fish finder when fitted
+		// boat instruments in the purse: fuel while aboard, the fish finder when fitted, active bait when rod is out
+		if ( this.baitEl ) {
+
+			this.baitEl.classList.toggle( 'is-on', !! bait );
+			if ( bait ) {
+
+				if ( this.baitName && this.baitName.textContent !== bait.name ) this.baitName.textContent = bait.name;
+				const cnt = `${ bait.count } [Q]`;
+				if ( this.baitCount && this.baitCount.textContent !== cnt ) this.baitCount.textContent = cnt;
+
+			}
+
+		}
 		this.fuelEl.classList.toggle( 'is-on', !! fuel );
 		if ( fuel ) {
 
@@ -701,9 +802,21 @@ export class GameHUD {
 		this.sonarEl.classList.toggle( 'is-on', !! sonar );
 		if ( sonar ) {
 
-			this.sonarD.textContent = `${ sonar.depth.toFixed( 1 ) } m`;
+			const dText = `${ sonar.depth.toFixed( 1 ) } m`;
+			if ( this.sonarD.textContent !== dText ) this.sonarD.textContent = dText;
 			const n = Math.round( sonar.fish * 4 );
-			this.sonarDots.textContent = '●'.repeat( n ) + '○'.repeat( 4 - n );
+			const dots = '●'.repeat( n ) + '○'.repeat( 4 - n );
+			if ( this.sonarDots.textContent !== dots ) this.sonarDots.textContent = dots;
+			if ( this.sonarExtra ) {
+
+				const parts = [];
+				if ( sonar.zone ) parts.push( sonar.zone );
+				if ( sonar.species?.length ) parts.push( '活跃：' + sonar.species.slice( 0, 2 ).join( '·' ) );
+				if ( sonar.condTag ) parts.push( sonar.condTag );
+				const extra = parts.join( ' | ' );
+				if ( this.sonarExtra.textContent !== extra ) this.sonarExtra.textContent = extra;
+
+			}
 
 		}
 
@@ -756,8 +869,10 @@ export class GameHUD {
 
 		const f = FISH[ info.species ];
 		const inch = info.cm / 2.54, lb = info.kg * 2.20462;
-		const badge = info.record ? '<span class="gm-badge is-record">★ 刷新纪录</span>'
-			: info.newSpecies ? '<span class="gm-badge is-new">新鱼种</span>' : '<span class="gm-badge is-plain">钓获</span>';
+		const badge = f.legendary
+			? `<span class="gm-badge is-record">★ 远海传奇${ info.record ? ' · 新纪录' : '' }</span>`
+			: info.record ? '<span class="gm-badge is-record">★ 刷新纪录</span>'
+				: info.newSpecies ? '<span class="gm-badge is-new">新鱼种</span>' : '<span class="gm-badge is-plain">钓获</span>';
 		let note;
 		if ( ! info.kept ) note = `<div class="gm-catch-note is-warn">${ this.game.state.upgrades.hold > 0 ? '鱼舱' : '保温箱' }已满 · 已将鱼放生</div>`;
 		else if ( info.record ) note = `<div class="gm-catch-note">原纪录 <b>${ info.prevBestKg.toFixed( 2 ) } kg</b> · ${ info.prevBestCm } cm，刷新了 ${ ( info.kg - info.prevBestKg ).toFixed( 2 ) } kg！</div>`;
@@ -821,12 +936,185 @@ export class GameHUD {
 
 	}
 
+	setSpyglass( view ) {
+
+		if ( ! this.spyglass ) return;
+		const active = !! view?.active;
+		if ( this.spyglass.hidden === active ) this.spyglass.hidden = ! active;
+		if ( ! active ) return;
+		const bearing = Math.round( ( ( view.bearing % 360 ) + 360 ) % 360 );
+		const dirs = [ '北', '东北', '东', '东南', '南', '西南', '西', '西北' ];
+		const dir = dirs[ Math.round( bearing / 45 ) % 8 ];
+		const zoom = Number.isFinite( view.zoom ) ? view.zoom.toFixed( 1 ) : '3.5';
+		const line = `灯塔望远镜 · ${ dir } ${ bearing }° · ${ zoom }× · 已标记 ${ view.spottedCount || 0 } / ${ SPYGLASS_TARGET_IDS.length }`;
+		if ( this.spyglassReadout && this.spyglassReadout.textContent !== line ) this.spyglassReadout.textContent = line;
+		const tgt = view.target
+			? ( view.targetSpotted ? `✓ ${ view.target.name }（已标记 · 坐标已写入地图）` : `◎ 发现目标：${ view.target.name } · 按 G 标记坐标并记入守塔人手记` )
+			: '扫视远海、航道浮标与鲸影海域以发现可标记目标';
+		if ( this.spyglassTarget && this.spyglassTarget.textContent !== tgt ) this.spyglassTarget.textContent = tgt;
+
+	}
+
 	landmarksMarkup() {
 
 		if ( ! this.game.landmarks ) return '';
-		const progress = surveyProgress( this.game.state, 'coastal-life' );
+		const s = this.game.state;
+		const progress = surveyProgress( s, 'coastal-life' );
 		const commission = progress.unlocked && ! progress.claimed ? `<p class="gm-order-hint">摄影委托 · 海岸新邻居：${ progress.count } / 4 · 集齐后回玛尔塔处领取 $120 与「海岸寻影者」称号。已有照片计入。</p><button type="button" class="gm-mini" data-survey-route="coastal-life">${ progress.ready ? '导航回港交付' : '开始摄影航线' }</button>` : '';
-		return `<div class="gm-order-offer"><div class="gm-order-head">归航灯塔与海上见闻</div><p class="gm-sub">灯塔电源：${ this.game.state.landmarks.lighthouseLit ? '已修复 · 夜间自动亮灯' : '等待修复 · 南侧码头登梯，沿旋梯到顶部控制箱按 G' }。按 M 查找灯塔、海豚巡游水域、海鳗礁洞、海马草庭和鲸落骨廊；潜水后按 P 取景、G 收录照片。</p>${ commission }</div>`;
+		const spotted = s.lighthouseLog?.spotted || [];
+		const keeperComplete = isLighthouseKeeperComplete( s );
+		const stories = spotted.map( ( id ) => {
+
+			const t = SPYGLASS_TARGETS[ id ];
+			return t ? `<article class="gm-story-entry"><b>${ t.storyTitle }</b><p>${ t.storyText }</p></article>` : '';
+
+		} ).join( '' );
+		const keeperLog = `<details class="gm-journey gm-keeper-log"><summary>灯塔望远镜与守塔人手记 · ${ spotted.length } / ${ SPYGLASS_TARGET_IDS.length }${ keeperComplete ? ' · 守望灯塔人' : '' }</summary>
+			<p class="gm-sub">登上归航灯塔顶层回廊，面对黄铜望远镜按 G 远眺海面，标记远处鲸影、活跃鱼群、漂流信标木与航道叠标线，逐段解锁守塔人留下的值班故事。</p>
+			${ stories || '<p class="gm-sub">尚未在望远镜中标记远海目标。登顶后向海面扫视吧。</p>' }
+			${ keeperComplete ? `<article class="gm-story-entry"><b class="gm-sea-title">${ KEEPER_EPILOGUE.title }</b><p>${ KEEPER_EPILOGUE.text }</p></article>` : '' }
+		</details>`;
+		return `<div class="gm-order-offer"><div class="gm-order-head">归航灯塔与海上见闻</div><p class="gm-sub">灯塔电源：${ s.landmarks.lighthouseLit ? '已修复 · 夜间自动亮灯' : '等待修复 · 南侧码头登梯，沿旋梯到顶部控制箱按 G' }。按 M 查找灯塔、海豚巡游水域、海鳗礁洞、海马草庭和鲸落骨廊；潜水后按 P 取景、G 收录照片。</p>${ commission }</div>${ keeperLog }`;
+
+	}
+
+	bountyBoardMarkup( interactive = false ) {
+
+		const s = this.game.state;
+		if ( ! s.campaignComplete ) return '';
+		const active = s.activeBounty;
+		const pool = s.availableBounties?.() || [];
+		const rank = bountyRankTitle( s.bounties?.completed || 0 );
+		const cards = pool.map( ( b ) => {
+
+			const isCurrent = active?.id === b.id;
+			const tierLabel = b.tier === 'legend' ? '★ 传奇悬赏' : b.tier === 'deep' ? '远海悬赏' : b.tier === 'reef' ? '珊瑚礁悬赏' : '近岸悬赏';
+			const stock = s.inventory.filter( ( f ) => matchesBounty( b, f ) ).length;
+			return `<article class="gm-bounty-card ${ isCurrent ? 'is-active' : '' }">
+				<div class="gm-bounty-head"><b>${ tierLabel } · ${ b.title }</b><span>+$${ b.reward }</span></div>
+				<p>目标：${ FISH[ b.species ].name } ≥ ${ b.minKg } kg · ${ b.count } 条${ isCurrent ? `（已交付 ${ s.bounties.delivered } / ${ b.count } · 仓内合格 ${ stock }）` : '' }</p>
+				<p>${ b.hint }</p>
+				${ interactive ? ( isCurrent
+					? '<button type="button" class="gm-mini" data-bounty-abandon="1">放弃当前悬赏</button>'
+					: `<button type="button" class="gm-mini" data-bounty-accept="${ b.id }">接取此悬赏</button>` ) : '' }
+			</article>`;
+
+		} ).join( '' );
+		return `<details class="gm-journey gm-bounty-board" ${ interactive ? 'open' : '' }><summary>⚓ 港口轮换悬赏 · 已完成 ${ s.bounties?.completed || 0 } 项${ rank ? ' · ' + rank : '' }</summary>
+			<p class="gm-sub">完成 8 节主线后开启；每次可接取 1 项悬赏，向乔出售合格渔获自动结算悬赏奖金。${ interactive ? '' : '前往乔的鱼摊接取或轮换悬赏。' }</p>
+			${ cards }
+			${ interactive ? '<div class="gm-backup-actions" style="margin-top:8px"><button type="button" class="gm-mini" data-bounty-refresh="1">轮换下一批悬赏</button></div>' : '' }
+		</details>`;
+
+	}
+
+	baitBarMarkup() {
+
+		const s = this.game.state;
+		const equipped = s.equippedBait || 'standard';
+		const owned = BAIT_IDS.filter( ( id ) => hasBait( s.baits, id ) );
+		const chips = owned.map( ( id ) => `<button type="button" class="gm-chip" data-equip-bait="${ id }" aria-pressed="${ equipped === id }">${ BAITS[ id ].name } · ${ baitCountLabel( s.baits, id ) }</button>` ).join( '' );
+		return `<div class="gm-bait-bar"><div class="gm-bait-bar-head"><b>当前鱼饵：${ BAITS[ equipped ].name }</b><span>持竿按 Q 快捷切换 · 玛尔塔处补充</span></div><div class="gm-bait-chips">${ chips }</div><div class="gm-order-hint">${ BAITS[ equipped ].summary }</div></div>`;
+
+	}
+
+	fishingConditionsMarkup() {
+
+		const ctx = this.game.fishingContext?.() || { tide: 0, rain: false, thunderstorm: false, bait: this.game.state.equippedBait || 'standard' };
+		const cond = fishingConditions( { ...ctx, hour: this.game.hour ?? 12 } );
+		const tideText = cond.tideState === 'high' ? '高潮（大鱼活跃）' : cond.tideState === 'low' ? '低潮（底栖觅食）' : '平潮';
+		const weatherText = cond.weatherState === 'storm' ? '雷暴' : cond.weatherState === 'rain' ? '降雨' : '晴朗';
+		const tags = cond.tags.map( ( t ) => `<span class="gm-cond-tag">${ t }</span>` ).join( '' );
+		return `<div class="gm-cond-strip"><span>海况鱼情：潮汐 ${ ( ctx.tide ?? 0 ).toFixed( 2 ) }m（${ tideText }）· 天气 ${ weatherText }</span>${ tags }</div>`;
+
+	}
+
+	fishGuideMarkup() {
+
+		const s = this.game.state;
+		const filter = this.fishFilter || 'all';
+		const imageBase = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'images/fish-realistic/';
+		const caughtCount = ALL_FISH_IDS.filter( ( id ) => ( s.log?.[ id ]?.count || 0 ) > 0 ).length;
+		const timeLabel = { day: '白天', dawnDusk: '黎明/黄昏', night: '夜间', any: '全天' };
+		const habLabels = { shallows: '浅滩', pier: '码头', reef: '珊瑚礁', bay: '海湾', deep: '深水' };
+		const filterSpecs = [
+			[ 'all', `全部 (${ ALL_FISH_IDS.length })` ],
+			[ 'caught', `已捕获 (${ caughtCount })` ],
+			[ 'missing', `未发现 (${ ALL_FISH_IDS.length - caughtCount })` ],
+			[ 'shallows', '浅滩' ], [ 'pier', '码头' ], [ 'reef', '珊瑚礁' ], [ 'bay', '海湾' ], [ 'deep', '深水' ],
+			[ 'legendary', `★ 传奇 (${ LEGENDARY_FISH_IDS.length })` ],
+		];
+		const filteredIds = ALL_FISH_IDS.filter( ( id ) => {
+
+			const f = FISH[ id ], caught = ( s.log?.[ id ]?.count || 0 ) > 0;
+			if ( filter === 'caught' ) return caught;
+			if ( filter === 'missing' ) return ! caught;
+			if ( filter === 'legendary' ) return !! f.legendary;
+			if ( Object.hasOwn( habLabels, filter ) ) return ( f.habitat?.[ filter ] || 0 ) > 0;
+			return true;
+
+		} );
+		const billfishSvg = '<svg viewBox="0 0 180 70" fill="currentColor" aria-hidden="true"><path d="M12 36 L58 29 C76 16 108 12 134 25 L154 29 L172 13 L163 35 L172 57 L154 41 L134 45 C106 54 78 48 56 40 L12 36 Z M76 23 L95 4 L124 22 Z"/></svg>';
+		const genericSvg = '<svg viewBox="0 0 180 70" fill="currentColor" aria-hidden="true"><path d="M22 35 C45 14 95 12 132 28 L162 14 L152 35 L162 56 L132 42 C95 58 45 56 22 35 Z"/></svg>';
+		const cards = filteredIds.map( ( k ) => {
+
+			const f = FISH[ k ], v = s.log?.[ k ], caught = ( v?.count || 0 ) > 0;
+			const waters = Object.keys( f.habitat ).map( ( w ) => habLabels[ w ] || w ).join( '·' );
+			if ( ! caught ) {
+
+				return `<article class="gm-fish-entry is-locked ${ f.legendary ? 'is-legendary' : '' }">
+					<div class="gm-fish-silhouette">${ f.legendary ? billfishSvg : genericSvg }</div>
+					${ f.legendary ? '<span class="gm-legend-tag">★ 远海传奇</span>' : '' }
+					<b>${ f.legendary ? f.name : '未发现鱼种' }</b>
+					<span>${ waters } · ${ timeLabel[ f.time ] || '全天' }</span>
+					<span>${ f.requires || '探索对应水域与时段以收录' }</span>
+				</article>`;
+
+			}
+			const visual = f.legendary
+				? `<div class="gm-fish-silhouette">${ billfishSvg }</div><span class="gm-legend-tag">★ 远海传奇</span>`
+				: `<img src="${ imageBase + k }.png" alt="${ f.name }" width="360" height="170" loading="lazy" decoding="async">`;
+			return `<article class="gm-fish-entry ${ f.legendary ? 'is-legendary' : '' }">${ visual }<b>${ f.name }</b><span>已捕获 ${ v.count } 条 · $${ f.price }/kg</span><span>最大 ${ v.bestKg.toFixed( 2 ) } kg · ${ v.bestCm ?? Math.round( fishLengthCm( k, v.bestKg ) ) } cm</span></article>`;
+
+		} ).join( '' );
+		return `<div class="gm-log"><b>鱼类图鉴 · 已收录 ${ caughtCount } / ${ ALL_FISH_IDS.length }</b>
+			<div class="gm-filters" role="group" aria-label="图鉴筛选" style="margin-top:6px">${ filterSpecs.map( ( [ id, label ] ) => `<button type="button" class="gm-chip" data-fish-filter="${ id }" aria-pressed="${ filter === id }">${ label }</button>` ).join( '' ) }</div>
+			<div class="gm-fish-log">${ cards || '<div class="gm-empty">当前筛选下没有鱼种。</div>' }</div></div>`;
+
+	}
+
+	saveBackupMarkup() {
+
+		const s = this.game.state;
+		const speciesCount = Object.keys( s.log || {} ).filter( ( k ) => Object.hasOwn( FISH, k ) ).length;
+		const photoCount = Object.keys( s.fieldPhotos || {} ).length;
+		const kb = ( JSON.stringify( s.toJSON() ).length / 1024 ).toFixed( 1 );
+		const msg = this._backupMsg;
+		return `<div class="gm-backup-box">
+			<b>存档导入 / 导出备份（JSON）</b>
+			<p>当前浏览器存档：金币 $${ s.money.toLocaleString() } · 主线 ${ s.orderIndex } / ${ ORDERS.length } · 悬赏完成 ${ s.bounties?.completed || 0 } 项 · 图鉴 ${ speciesCount } / ${ ALL_FISH_IDS.length } 种 · 水下照片 ${ photoCount } / ${ Object.keys( FIELD_SUBJECTS ).length } 张 · 船型 ${ BOATS[ s.boatId ]?.name || s.boatId }（约 ${ kb } KB）。</p>
+			<p>导出备份文件可防止清理浏览器缓存或更换设备丢失长线进度与照片。导入前会先校验结构，损坏的 JSON 不会覆盖原存档。</p>
+			<div class="gm-backup-actions">
+				<button type="button" class="gm-btn" data-save-export="file">导出 JSON 备份</button>
+				<button type="button" class="gm-btn is-ghost" data-save-export="copy">复制备份文本</button>
+				<label class="gm-mini" style="display:inline-flex;align-items:center;gap:4px">选择备份文件<input type="file" accept=".json,application/json" data-save-file style="display:none"></label>
+			</div>
+			<textarea data-save-input placeholder="也可直接把导出的 JSON 备份文本粘贴到这里，再点击下方按钮导入…"></textarea>
+			<div class="gm-backup-actions">
+				<button type="button" class="gm-btn" data-save-import="paste">验证并导入文本</button>
+				${ msg?.boatChanged ? '<button type="button" class="gm-mini" data-save-reload="1">刷新页面以切换船体模型</button>' : '' }
+			</div>
+			<div class="gm-backup-status ${ msg?.err ? 'is-err' : '' }" role="status">${ msg?.text || '' }</div>
+		</div>`;
+
+	}
+
+	setInventoryTab( tab, render = true ) {
+
+		const valid = [ 'catch', 'quests', 'fish', 'photos', 'voyage', 'backup' ];
+		if ( ! valid.includes( tab ) ) return;
+		this.invTab = tab;
+		if ( render && this.invOpen ) this.renderInventory();
 
 	}
 
@@ -850,33 +1138,141 @@ export class GameHUD {
 	renderInventory() {
 
 		const s = this.game.state;
-		const rows = s.inventory.map( ( f ) => `<div class="gm-row has-cm"><span>${ FISH[ f.species ].name }${ f.record ? '<small>纪录</small>' : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-release="${ f.id }">放生</button></div>` ).join( '' );
-		const imageBase = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'images/fish-realistic/';
-		const logged = Object.entries( s.log ).filter( ( [ k ] ) => Object.hasOwn( FISH, k ) ).map( ( [ k, v ] ) => `<article class="gm-fish-entry"><img src="${ imageBase + k }.png" alt="${ FISH[ k ].name }" width="360" height="170" loading="lazy" decoding="async"><b>${ FISH[ k ].name }</b><span>已捕获 ${ v.count } 条</span><span>最大 ${ v.bestKg.toFixed( 2 ) } kg · ${ v.bestCm ?? Math.round( fishLengthCm( k, v.bestKg ) ) } cm</span></article>` ).join( '' );
+		const tab = this.invTab ||= 'catch';
+		const sort = this.catchSort ||= 'recent';
+		const invItems = [ ...s.inventory ];
+		if ( sort === 'value' ) invItems.sort( ( a, b ) => b.value - a.value );
+		else if ( sort === 'weight' ) invItems.sort( ( a, b ) => b.kg - a.kg );
+		else invItems.reverse();
+		const rows = invItems.map( ( f ) => `<div class="gm-row has-cm"><span>${ FISH[ f.species ].name }${ f.record ? '<small>纪录</small>' : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-release="${ f.id }">放生</button></div>` ).join( '' );
+		const caughtCount = ALL_FISH_IDS.filter( ( id ) => ( s.log?.[ id ]?.count || 0 ) > 0 ).length;
+		const photoCount = Object.keys( s.fieldPhotos || {} ).length;
+		const tabs = [
+			[ 'catch', '鱼舱与鱼饵', `${ s.inventory.length }` ],
+			[ 'quests', '航程与故事', `${ s.orderIndex }/${ ORDERS.length }` ],
+			[ 'fish', '鱼类图鉴', `${ caughtCount }/${ ALL_FISH_IDS.length }` ],
+			[ 'photos', '水下摄影', `${ photoCount }/${ Object.keys( FIELD_SUBJECTS ).length }` ],
+			[ 'voyage', '电台与船舱', '' ],
+			[ 'backup', '存档备份', '' ],
+		];
+		const tabBar = `<div class="gm-tabs" role="tablist" aria-label="背包分区">${ tabs.map( ( [ id, label, badge ] ) =>
+			`<button type="button" class="gm-tab" role="tab" data-inv-tab="${ id }" aria-selected="${ tab === id }">${ label }${ badge ? `<small>${ badge }</small>` : '' }</button>` ).join( '' ) }</div>`;
+		const sortBar = s.inventory.length > 1 ? `<div class="gm-filters" role="group" aria-label="渔获排序">${ [
+			[ 'recent', '最新捕获' ], [ 'value', '按价值' ], [ 'weight', '按重量' ],
+		].map( ( [ id, label ] ) => `<button type="button" class="gm-chip" data-catch-sort="${ id }" aria-pressed="${ sort === id }">${ label }</button>` ).join( '' ) }</div>` : '';
+
 		this.inv.innerHTML = `
 			<h2>${ s.upgrades.hold > 0 ? '鱼舱' : '保温箱' }</h2>
 			<p class="gm-sub">共 ${ s.inventory.length } 条鱼 · 已装 ${ s.holdKg.toFixed( 1 ) } / ${ s.stats.holdKg } kg · 总价值 $${ s.holdValue }</p>
+			${ tabBar }
 			<div class="gm-list">
-				<div class="gm-order-offer">${ this.orderMarkup() }</div>
-				${ this.journeyMarkup( true ) }
-				${ this.storyJournalMarkup() }
-				${ this.seaJournalMarkup() }
-				${ this.secretsMarkup() }
-				${ this.landmarksMarkup() }
-				${ this.expeditionMarkup() }
-				${ this.fieldGuideMarkup() }
-				${ this.marineSurveyMarkup() }
-				${ this.radioMarkup() }
-				${ this.cabinMarkup() }
-				${ rows || '<div class="gm-empty">还没有渔获。去码头、海滩或船上抛竿吧。</div>' }
-				${ logged ? `<div class="gm-log"><b>鱼类图鉴</b><div class="gm-fish-log">${ logged }</div></div>` : '' }
+				<section class="gm-tab-panel" data-tab-panel="catch" ${ tab === 'catch' ? '' : 'hidden' }>
+					${ this.fishingConditionsMarkup() }
+					${ this.baitBarMarkup() }
+					<div class="gm-order-offer">${ this.orderMarkup() }</div>
+					${ sortBar }
+					${ rows || '<div class="gm-empty">还没有渔获。去码头、海滩或船上抛竿吧。</div>' }
+				</section>
+				<section class="gm-tab-panel" data-tab-panel="quests" ${ tab === 'quests' ? '' : 'hidden' }>
+					${ this.journeyMarkup( true ) }
+					${ this.bountyBoardMarkup( false ) }
+					${ this.storyJournalMarkup() }
+					${ this.seaJournalMarkup() }
+					${ this.secretsMarkup() }
+					${ this.landmarksMarkup() }
+					${ this.expeditionMarkup() }
+					${ this.marineSurveyMarkup() }
+				</section>
+				<section class="gm-tab-panel" data-tab-panel="fish" ${ tab === 'fish' ? '' : 'hidden' }>
+					${ this.fishGuideMarkup() }
+				</section>
+				<section class="gm-tab-panel" data-tab-panel="photos" ${ tab === 'photos' ? '' : 'hidden' }>
+					${ this.fieldGuideMarkup( true ) }
+				</section>
+				<section class="gm-tab-panel" data-tab-panel="voyage" ${ tab === 'voyage' ? '' : 'hidden' }>
+					${ this.radioMarkup() }
+					${ this.cabinMarkup() }
+				</section>
+				<section class="gm-tab-panel" data-tab-panel="backup" ${ tab === 'backup' ? '' : 'hidden' }>
+					${ this.saveBackupMarkup() }
+				</section>
 			</div>
 			<div class="gm-foot"><span class="gm-sub">去码头旁的鱼摊出售渔获</span><button class="gm-btn is-ghost" data-close>关闭 (I)</button></div>`;
 		this.inv.querySelector( '[data-close]' ).onclick = () => this.toggleInventory( false );
+		for ( const b of this.inv.querySelectorAll( '[data-inv-tab]' ) ) b.onclick = () => this.setInventoryTab( b.dataset.invTab );
+		for ( const b of this.inv.querySelectorAll( '[data-catch-sort]' ) ) b.onclick = () => { this.catchSort = b.dataset.catchSort; this.renderInventory(); };
+		for ( const b of this.inv.querySelectorAll( '[data-fish-filter]' ) ) b.onclick = () => { this.fishFilter = b.dataset.fishFilter; this.renderInventory(); };
+		for ( const b of this.inv.querySelectorAll( '[data-photo-filter]' ) ) b.onclick = () => { this.photoFilter = b.dataset.photoFilter; this.renderInventory(); };
+		for ( const b of this.inv.querySelectorAll( '[data-equip-bait]' ) ) b.onclick = () => this.game.equipBait?.( b.dataset.equipBait );
 		for ( const b of this.inv.querySelectorAll( '[data-release]' ) ) b.onclick = () => s.release( Number( b.dataset.release ) );
 		for ( const b of this.inv.querySelectorAll( '[data-radio]' ) ) b.onclick = () => this.game.voyage?.command( b.dataset.radio );
 		for ( const b of this.inv.querySelectorAll( '[data-exhibit]' ) ) b.onclick = () => this.game.voyage?.command( 'display', b.dataset.exhibit );
 		for ( const b of this.inv.querySelectorAll( '[data-cabin-photo]' ) ) b.onclick = () => this.game.voyage?.command( 'photo', b.dataset.cabinPhoto );
+		for ( const b of this.inv.querySelectorAll( '[data-save-export]' ) ) b.onclick = () => {
+
+			const json = s.exportSaveJSON();
+			if ( b.dataset.saveExport === 'copy' ) {
+
+				const ta = this.inv.querySelector( '[data-save-input]' );
+				if ( ta ) ta.value = json;
+				navigator.clipboard?.writeText?.( json ).then(
+					() => { this._backupMsg = { text: '备份 JSON 已复制到剪贴板，也已填入下方文本框。' }; this.renderInventory(); },
+					() => { this._backupMsg = { text: '已生成备份文本并填入下方文本框，可手动全选复制。' }; this.renderInventory(); },
+				);
+				if ( ! navigator.clipboard?.writeText ) { this._backupMsg = { text: '已生成备份文本并填入下方文本框，可手动全选复制。' }; this.renderInventory(); }
+				return;
+
+			}
+			try {
+
+				const now = new Date();
+				const stamp = `${ now.getFullYear() }${ String( now.getMonth() + 1 ).padStart( 2, '0' ) }${ String( now.getDate() ).padStart( 2, '0' ) }-${ String( now.getHours() ).padStart( 2, '0' ) }${ String( now.getMinutes() ).padStart( 2, '0' ) }`;
+				const blob = new Blob( [ json ], { type: 'application/json' } );
+				const url = URL.createObjectURL( blob );
+				const a = document.createElement( 'a' );
+				a.href = url; a.download = `tidewater-save-${ stamp }.json`;
+				a.click();
+				setTimeout( () => URL.revokeObjectURL( url ), 1500 );
+				this._backupMsg = { text: `已导出备份文件 tidewater-save-${ stamp }.json` };
+				this.renderInventory();
+
+			} catch {
+
+				this._backupMsg = { err: true, text: '当前环境不支持文件下载，请点击「复制备份文本」。' };
+				this.renderInventory();
+
+			}
+
+		};
+		const fileInput = this.inv.querySelector( '[data-save-file]' );
+		if ( fileInput ) fileInput.onchange = () => {
+
+			const file = fileInput.files?.[ 0 ];
+			if ( ! file ) return;
+			file.text().then( ( text ) => {
+
+				const res = this.game.importSave ? this.game.importSave( text ) : s.importSaveJSON( text );
+				this._backupMsg = res.ok
+					? { text: `已从文件恢复存档：金币 $${ res.summary.money } · 图鉴 ${ res.summary.fishSpecies } 种 · 照片 ${ res.summary.photos } 张。`, boatChanged: res.summary.boatChanged }
+					: { err: true, text: res.error };
+				this.renderInventory();
+
+			} ).catch( () => { this._backupMsg = { err: true, text: '读取文件失败，请重试。' }; this.renderInventory(); } );
+
+		};
+		const importBtn = this.inv.querySelector( '[data-save-import]' );
+		if ( importBtn ) importBtn.onclick = () => {
+
+			const text = this.inv.querySelector( '[data-save-input]' )?.value || '';
+			const res = this.game.importSave ? this.game.importSave( text ) : s.importSaveJSON( text );
+			this._backupMsg = res.ok
+				? { text: `存档导入成功：金币 $${ res.summary.money } · 图鉴 ${ res.summary.fishSpecies } 种 · 照片 ${ res.summary.photos } 张。`, boatChanged: res.summary.boatChanged }
+				: { err: true, text: res.error };
+			this.renderInventory();
+
+		};
+		const reloadBtn = this.inv.querySelector( '[data-save-reload]' );
+		if ( reloadBtn ) reloadBtn.onclick = () => window.location.reload();
 		this.bindSurveyRoutes( this.inv );
 
 	}
@@ -912,21 +1308,36 @@ export class GameHUD {
 		const s = this.game.state;
 		const v = this.vendor || { name: '鱼贩' };
 		const order = s.currentOrder;
+		const bounty = ! order ? s.activeBounty : null;
 		const orderBox = `<div class="gm-order-offer">${ this.orderMarkup() }</div>`;
 		const rows = s.inventory.map( ( f ) => {
 
-			const matched = order && matchesOrder( order, f );
-			return `<div class="gm-row has-cm ${ matched ? 'is-order-match' : '' }"><span>${ FISH[ f.species ].name }${ matched ? '<small>符合委托</small>' : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-sell="${ f.id }">出售</button></div>`;
+			const matched = ( order && matchesOrder( order, f ) ) || ( bounty && matchesBounty( bounty, f ) );
+			return `<div class="gm-row has-cm ${ matched ? 'is-order-match' : '' }"><span>${ FISH[ f.species ].name }${ matched ? `<small>${ bounty ? '符合悬赏' : '符合委托' }</small>` : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-sell="${ f.id }">出售</button></div>`;
 
 		} ).join( '' );
+		const dlg = v.getDialogue?.( {
+			hour: this.game.hour,
+			rain: this.game.app?.weather?.rainAmount || 0,
+			thunderstorm: !! this.game.app?.weather?.thunderstorm,
+			hasCatch: s.inventory.length > 0,
+			hasLegendary: s.inventory.some( ( f ) => FISH[ f.species ]?.legendary ),
+			seed: Math.floor( ( this.game.hour || 12 ) * 2 ) + s.inventory.length,
+		} );
+		const subtitle = dlg?.line || ( s.inventory.length ? v.greeting || '让我看看你钓到了什么。' : v.idle || '钓到鱼再来吧。' );
+		const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.activity }</div>` : '';
 		this.stand.innerHTML = `
 			<h2>${ v.name }</h2>
-			<p class="gm-sub">${ s.inventory.length ? v.greeting || '让我看看你钓到了什么。' : v.idle || '钓到鱼再来吧。' }</p>
-			<div class="gm-list">${ this.storyDialogueMarkup( 'buyer' ) }${ this.seaJournalDialogueMarkup( 'buyer' ) }${ this.expeditionMarkup( 'buyer' ) }${ this.stationDialogueMarkup( 'buyer' ) }${ orderBox }${ rows || '<div class="gm-empty">没有可出售的鱼。</div>' }${ this.journeyMarkup() }</div>
+			<p class="gm-sub">${ subtitle }</p>
+			${ routineLine }
+			<div class="gm-list">${ this.storyDialogueMarkup( 'buyer' ) }${ this.seaJournalDialogueMarkup( 'buyer' ) }${ this.expeditionMarkup( 'buyer' ) }${ this.stationDialogueMarkup( 'buyer' ) }${ orderBox }${ this.bountyBoardMarkup( true ) }${ rows || '<div class="gm-empty">没有可出售的鱼。</div>' }${ this.journeyMarkup() }</div>
 			<div class="gm-foot"><button class="gm-btn is-ghost" data-close>离开 (E)</button><button class="gm-btn" data-all ${ s.inventory.length ? '' : 'disabled' }>全部出售 · 鱼价 $${ s.holdValue }</button></div>`;
 		this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 		this.stand.querySelector( '[data-all]' ).onclick = () => this.game.sellAll();
 		for ( const b of this.stand.querySelectorAll( '[data-sell]' ) ) b.onclick = () => this.game.sell( [ Number( b.dataset.sell ) ] );
+		for ( const b of this.stand.querySelectorAll( '[data-bounty-accept]' ) ) b.onclick = () => this.game.acceptBounty?.( b.dataset.bountyAccept );
+		for ( const b of this.stand.querySelectorAll( '[data-bounty-abandon]' ) ) b.onclick = () => this.game.abandonBounty?.();
+		for ( const b of this.stand.querySelectorAll( '[data-bounty-refresh]' ) ) b.onclick = () => this.game.refreshBounties?.();
 		this.bindStoryChoices();
 
 	}
@@ -958,13 +1369,35 @@ GameHUD.prototype.renderShop = function () {
 	const fuelRow = `<div class="gm-shop-row"><span>柴油 · $${ FUEL_PRICE.toFixed( 2 ) } / 升<small>油箱：${ s.fuelL.toFixed( 1 ) } / ${ s.stats.fuelL } 升</small></span><button class="gm-btn" data-fuel ${ full || litres <= 0 ? 'disabled' : '' }>${ fuelLabel }</button></div>`;
 	const boatSection = `<div class="gm-shop-row"><span>船只选择<small>当前：${ BOATS[ s.boatId ].name } · 两种船型均可免费使用</small></span><button class="gm-btn" data-boats>查看船只</button></div>`;
 	const workshopSection = '<div class="gm-shop-row"><span>船坞改装与涂色<small>实船预览 · 分区涂装 · 外观部件 · 性能改装</small></span><button class="gm-btn" data-workshop>进入改装</button></div>';
+	const baitRows = BAIT_IDS.filter( ( id ) => BAITS[ id ].kind !== 'infinite' ).map( ( id ) => {
+
+		const spec = BAITS[ id ], owned = hasBait( s.baits, id ), eq = s.equippedBait === id;
+		const cantBuy = spec.cost > s.money || ( spec.kind === 'permanent' && owned );
+		const buyLabel = spec.kind === 'permanent' && owned ? '已拥有' : `$${ spec.cost }`;
+		const equipBtn = owned ? `<button type="button" class="gm-mini" data-equip-bait="${ id }" ${ eq ? 'disabled' : '' }>${ eq ? '已装备' : '装备' }</button>` : '';
+		return `<div class="gm-shop-row"><span>${ spec.name } · ${ baitCountLabel( s.baits, id ) }<small>${ spec.summary }</small></span><span style="display:flex;gap:6px;align-items:center">${ equipBtn }<button type="button" class="gm-btn" data-buy-bait="${ id }" ${ cantBuy ? 'disabled' : '' }>${ buyLabel }</button></span></div>`;
+
+	} ).join( '' );
+	const baitShop = `<details class="gm-journey gm-bait-shop"><summary>鱼饵与拟饵专柜 · 当前：${ BAITS[ s.equippedBait || 'standard' ].name }</summary><p class="gm-sub">针对不同鱼种与时段选用专用鱼饵或路亚拟饵；持竿时按 Q 可快速切换。</p>${ baitRows }</details>`;
+	const dlg = v.getDialogue?.( {
+		hour: this.game.hour,
+		rain: this.game.app?.weather?.rainAmount || 0,
+		thunderstorm: !! this.game.app?.weather?.thunderstorm,
+		fuelLow: s.fuelL < s.stats.fuelL * 0.2,
+		seed: Math.floor( ( this.game.hour || 12 ) * 2 ) + s.orderIndex,
+	} );
+	const subtitle = dlg?.line || v.greeting;
+	const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.activity }</div>` : '';
 	this.stand.innerHTML = `
 		<h2>${ v.name }</h2>
-		<p class="gm-sub">${ v.greeting } · 你有 $${ s.money.toLocaleString() }</p>
-		<div class="gm-list">${ this.storyDialogueMarkup( 'shop' ) }${ this.seaJournalDialogueMarkup( 'shop' ) }${ this.expeditionMarkup( 'shop' ) }${ this.stationDialogueMarkup( 'shop' ) }${ this.restorationMarkup( true ) }${ this.marineSurveyMarkup( true ) }${ workshopSection }${ boatSection }${ fuelRow }${ rows }</div>
+		<p class="gm-sub">${ subtitle } · 你有 $${ s.money.toLocaleString() }</p>
+		${ routineLine }
+		<div class="gm-list">${ this.storyDialogueMarkup( 'shop' ) }${ this.seaJournalDialogueMarkup( 'shop' ) }${ this.expeditionMarkup( 'shop' ) }${ this.stationDialogueMarkup( 'shop' ) }${ this.restorationMarkup( true ) }${ this.marineSurveyMarkup( true ) }${ baitShop }${ workshopSection }${ boatSection }${ fuelRow }${ rows }</div>
 		<div class="gm-foot"><span class="gm-sub">升级购买后立即生效</span><button class="gm-btn is-ghost" data-close>离开 (E)</button></div>`;
 	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 	for ( const b of this.stand.querySelectorAll( '[data-buy]' ) ) b.onclick = () => this.game.buy( b.dataset.buy );
+	for ( const b of this.stand.querySelectorAll( '[data-buy-bait]' ) ) b.onclick = () => this.game.buyBait?.( b.dataset.buyBait );
+	for ( const b of this.stand.querySelectorAll( '[data-equip-bait]' ) ) b.onclick = () => this.game.equipBait?.( b.dataset.equipBait );
 	const boatButton = this.stand.querySelector( '[data-boats]' );
 	const workshopButton = this.stand.querySelector( '[data-workshop]' );
 	if ( workshopButton ) workshopButton.onclick = () => this.workshop.show();

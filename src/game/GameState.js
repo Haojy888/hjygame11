@@ -10,7 +10,9 @@ import { freshVoyage, normalizeVoyage, EVENT_TYPES, EVENT_SITES, SALVAGE, RESTOR
 import { DEFAULT_BOAT_ID, getBoatProfile } from './Boats.js';
 import { normalizeBoatCustomization, normalizeBoatCustomizations } from './BoatCustomization.js';
 import { NIGHT_TRAIL, freshSecrets, normalizeSecrets } from './Secrets.js';
-import { freshLandmarks, normalizeLandmarks } from './ExplorationLandmarks.js';
+import { freshLandmarks, normalizeLandmarks, freshLighthouseLog, normalizeLighthouseLog, SPYGLASS_TARGETS } from './ExplorationLandmarks.js';
+import { BAITS, BAIT_IDS, MAX_BAIT_STOCK, freshBaits, normalizeBaits, hasBait } from './Baits.js';
+import { BOUNTY_MAP, freshBounties, normalizeBounties, rotatingBounties, matchesBounty } from './Bounties.js';
 
 const SAVE_KEY = 'tidewater.save.v1';
 
@@ -43,6 +45,9 @@ export class GameState {
 		this.voyage = freshVoyage();
 		this.secrets = freshSecrets();
 		this.landmarks = freshLandmarks();
+		this.lighthouseLog = freshLighthouseLog();
+		this.baits = freshBaits();
+		this.bounties = freshBounties();
 		this.listeners = new Set();
 
 	}
@@ -170,13 +175,21 @@ export class GameState {
 
 	}
 
-	recordFieldPhoto( id, photo ) {
+	recordFieldPhoto( id, photo, { overwrite = false } = {} ) {
 
-		if ( ! Object.hasOwn( FIELD_SUBJECTS, id ) || this.fieldPhotos[ id ] ) return false;
+		if ( ! Object.hasOwn( FIELD_SUBJECTS, id ) ) return false;
+		const previous = this.fieldPhotos[ id ];
+		if ( previous && ! overwrite ) return false;
 		const validated = normalizeFieldPhotos( { [ id ]: photo } );
 		if ( ! validated[ id ] ) return false;
 		this.fieldPhotos[ id ] = validated[ id ];
-		if ( ! this.save() ) { delete this.fieldPhotos[ id ]; return false; }
+		if ( ! this.save() ) {
+
+			if ( previous ) this.fieldPhotos[ id ] = previous;
+			else delete this.fieldPhotos[ id ];
+			return false;
+
+		}
 		this.emit(); return true;
 
 	}
@@ -240,6 +253,9 @@ export class GameState {
 					if ( ! event.accepted || event.remaining <= 0 ) return false;
 					if ( event.type === 'supply' ) { if ( this.fuelL < 10 ) return false; this.fuel = this.fuelL - 5; this.money += 30; }
 					if ( event.type === 'drift' ) this.money += 15;
+					if ( event.type === 'legendHunt' ) this.money += 40;
+					if ( event.type === 'stormBeacon' ) this.money += 35;
+					if ( event.type === 'pelagicBurst' ) this.money += 25;
 					log = event.type + '-done';
 
 				} else log = action === 'decline' ? 'declined' : 'expired';
@@ -341,8 +357,9 @@ export class GameState {
 		for ( const f of this.inventory ) ( ids === null || ids.includes( f.id ) ? sold : keep ).push( f );
 		let total = 0;
 		for ( const f of sold ) total += f.value;
-		let bonus = 0;
+		let bonus = 0, bountyBonus = 0;
 		const completedOrders = [], completedChapters = [], used = new Set();
+		let completedBounty = null;
 		while ( this.currentOrder && used.size < sold.length ) {
 
 			const order = this.currentOrder;
@@ -364,11 +381,34 @@ export class GameState {
 			}
 
 		}
+		if ( this.campaignComplete && this.activeBounty && used.size < sold.length ) {
+
+			const bounty = this.activeBounty;
+			for ( let i = 0; i < sold.length && this.bounties.active === bounty.id; i ++ ) {
+
+				if ( used.has( i ) || ! matchesBounty( bounty, sold[ i ] ) ) continue;
+				used.add( i );
+				this.bounties.delivered ++;
+				if ( this.bounties.delivered >= bounty.count ) {
+
+					completedBounty = bounty;
+					bountyBonus += bounty.reward;
+					this.bounties.active = null;
+					this.bounties.delivered = 0;
+					this.bounties.completed ++;
+					this.bounties.cycle ++;
+					this.bounties.history = [ ...this.bounties.history, bounty.id ].slice( - 12 );
+
+				}
+
+			}
+
+		}
 		this.inventory = keep;
-		this.money += total + bonus;
+		this.money += total + bonus + bountyBonus;
 		this.save();
 		this.emit();
-		return { total, count: sold.length, bonus, completedOrders, completedChapters };
+		return { total, count: sold.length, bonus, bountyBonus, completedOrders, completedChapters, completedBounty };
 
 	}
 
@@ -484,9 +524,200 @@ export class GameState {
 
 	}
 
+	// ---- lighthouse spyglass sightings & keeper stories
+	spotLighthouseTarget( id ) {
+
+		if ( ! Object.hasOwn( SPYGLASS_TARGETS, id ) ) return false;
+		if ( this.lighthouseLog.spotted.includes( id ) ) return false;
+		const previous = structuredClone( this.lighthouseLog );
+		this.lighthouseLog.spotted.push( id );
+		if ( ! this.save() ) { this.lighthouseLog = previous; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	readKeeperNote() {
+
+		if ( this.lighthouseLog.noteRead ) return false;
+		this.lighthouseLog.noteRead = true;
+		if ( ! this.save() ) { this.lighthouseLog.noteRead = false; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	// ---- baits & lures
+	get equippedBait() {
+
+		return hasBait( this.baits, this.baits?.equipped ) ? this.baits.equipped : 'standard';
+
+	}
+
+	buyBait( id ) {
+
+		if ( ! Object.hasOwn( BAITS, id ) ) return null;
+		const spec = BAITS[ id ];
+		if ( spec.kind === 'infinite' || spec.cost > this.money ) return null;
+		if ( spec.kind === 'permanent' && hasBait( this.baits, id ) ) return null;
+		const current = this.baits.stock[ id ] | 0;
+		if ( spec.kind === 'consumable' && current >= MAX_BAIT_STOCK ) return null;
+		const prevMoney = this.money, prevBaits = structuredClone( this.baits );
+		this.money -= spec.cost;
+		this.baits.stock[ id ] = spec.kind === 'permanent' ? 1 : Math.min( MAX_BAIT_STOCK, current + spec.pack );
+		if ( this.baits.equipped === 'standard' ) this.baits.equipped = id;
+		if ( ! this.save() ) { this.money = prevMoney; this.baits = prevBaits; return null; }
+		this.emit();
+		return { id, spec, count: this.baits.stock[ id ] };
+
+	}
+
+	equipBait( id ) {
+
+		if ( ! hasBait( this.baits, id ) ) return false;
+		if ( this.baits.equipped === id ) return true;
+		const prev = this.baits.equipped;
+		this.baits.equipped = id;
+		if ( ! this.save() ) { this.baits.equipped = prev; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	cycleBait() {
+
+		const owned = BAIT_IDS.filter( ( id ) => hasBait( this.baits, id ) );
+		if ( owned.length <= 1 ) return this.equippedBait;
+		const i = owned.indexOf( this.equippedBait );
+		const next = owned[ ( i + 1 ) % owned.length ];
+		this.equipBait( next );
+		return this.equippedBait;
+
+	}
+
+	consumeBait() {
+
+		const id = this.equippedBait;
+		const spec = BAITS[ id ];
+		if ( ! spec || spec.kind !== 'consumable' ) return { consumed: false, depleted: false, id };
+		const left = Math.max( 0, ( this.baits.stock[ id ] | 0 ) - 1 );
+		if ( left > 0 ) this.baits.stock[ id ] = left;
+		else {
+
+			delete this.baits.stock[ id ];
+			this.baits.equipped = 'standard';
+
+		}
+		this.save();
+		this.emit();
+		return { consumed: true, depleted: left === 0, id, left };
+
+	}
+
+	// ---- post-campaign rotating harbour bounties
+	get activeBounty() {
+
+		if ( ! this.campaignComplete || ! this.bounties?.active ) return null;
+		return BOUNTY_MAP[ this.bounties.active ] || null;
+
+	}
+
+	availableBounties( daySeed ) {
+
+		return this.campaignComplete ? rotatingBounties( this.bounties, daySeed ) : [];
+
+	}
+
+	acceptBounty( id, daySeed ) {
+
+		if ( ! this.campaignComplete || ! Object.hasOwn( BOUNTY_MAP, id ) ) return false;
+		const pool = this.availableBounties( daySeed );
+		if ( ! pool.some( ( b ) => b.id === id ) ) return false;
+		if ( this.bounties.active === id ) return false;
+		const prev = structuredClone( this.bounties );
+		this.bounties.active = id;
+		this.bounties.delivered = 0;
+		if ( ! this.save() ) { this.bounties = prev; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	abandonBounty() {
+
+		if ( ! this.bounties?.active ) return false;
+		const prev = structuredClone( this.bounties );
+		this.bounties.active = null;
+		this.bounties.delivered = 0;
+		if ( ! this.save() ) { this.bounties = prev; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	refreshBounties() {
+
+		if ( ! this.campaignComplete ) return false;
+		const prev = structuredClone( this.bounties );
+		this.bounties.cycle ++;
+		if ( ! this.save() ) { this.bounties = prev; return false; }
+		this.emit();
+		return true;
+
+	}
+
+	// ---- portable JSON save backup / restore
+	exportSaveJSON() {
+
+		return JSON.stringify( {
+			app: 'tidewater',
+			format: 1,
+			exportedAt: new Date().toISOString(),
+			save: this.toJSON(),
+		}, null, 2 );
+
+	}
+
+	importSaveJSON( raw ) {
+
+		let parsed = raw;
+		if ( typeof raw === 'string' ) {
+
+			if ( ! raw.trim() ) return { ok: false, error: '备份内容为空' };
+			try { parsed = JSON.parse( raw ); } catch { return { ok: false, error: 'JSON 格式无效，请检查是否复制完整' }; }
+
+		}
+		if ( ! parsed || typeof parsed !== 'object' ) return { ok: false, error: '备份内容不是有效的存档对象' };
+		const payload = parsed.save && typeof parsed.save === 'object' ? parsed.save : parsed;
+		// Dry-run validation on an isolated instance before mutating live state.
+		const probe = new GameState( null );
+		if ( ! probe.fromJSON( payload ) ) return { ok: false, error: '不支持的存档版本或缺少有效字段' };
+		const prevJSON = this.toJSON(), prevBoat = this.boatId;
+		this.fromJSON( payload );
+		if ( ! this.save() ) {
+
+			this.fromJSON( prevJSON );
+			return { ok: false, error: '浏览器存储空间不足或已禁用站点数据，已保留原存档' };
+
+		}
+		this.emit();
+		return {
+			ok: true,
+			summary: {
+				money: this.money,
+				orderIndex: this.orderIndex,
+				fishSpecies: Object.keys( this.log ).filter( ( k ) => Object.hasOwn( FISH, k ) ).length,
+				photos: Object.keys( this.fieldPhotos ).length,
+				boatId: this.boatId,
+				boatChanged: this.boatId !== prevBoat,
+			},
+		};
+
+	}
+
 	toJSON() {
 
-		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks };
+		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks, lighthouseLog: this.lighthouseLog, baits: this.baits, bounties: this.bounties };
 
 	}
 
@@ -522,6 +753,9 @@ export class GameState {
 		this.voyage = normalizeVoyage( d.voyage );
 		this.secrets = normalizeSecrets( d.secrets );
 		this.landmarks = normalizeLandmarks( d.landmarks );
+		this.lighthouseLog = normalizeLighthouseLog( d.lighthouseLog );
+		this.baits = normalizeBaits( d.baits );
+		this.bounties = normalizeBounties( d.bounties );
 		if ( ! Object.hasOwn( FIELD_SUBJECTS, this.voyage.photo ) || ! this.fieldPhotos[ this.voyage.photo ] ) this.voyage.photo = 'none';
 		for ( const chapter of CHAPTERS ) if ( this.orderIndex >= chapter.end ) this.awardChapter( chapter );
 		this._nextId = Math.max( d.nextId | 0, ...this.inventory.map( ( f ) => f.id + 1 ), 1 );
@@ -577,6 +811,9 @@ export class GameState {
 		this.voyage = freshVoyage();
 		this.secrets = freshSecrets();
 		this.landmarks = freshLandmarks();
+		this.lighthouseLog = freshLighthouseLog();
+		this.baits = freshBaits();
+		this.bounties = freshBounties();
 		this.save();
 		this.emit();
 

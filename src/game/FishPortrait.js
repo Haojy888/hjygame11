@@ -2,7 +2,7 @@ import { Scene, PerspectiveCamera, Matrix4, Quaternion, Vector3, Vector4, Box3 }
 import { GPU, Texture, MeshRenderer, FullscreenPass, createViewUniforms, setFrameCamera, UniformBlock } from '../engine/webgpu.js';
 import { FishProps } from '../world/fish/FishProps.js';
 import { ACES_WGSL } from '../post/PostFX.js';
-import { FISH, FISH_IDS, fishLengthCm } from './FishTable.js';
+import { FISH, ALL_FISH_IDS, fishLengthCm } from './FishTable.js';
 import { RealFish } from './RealFish.js';
 
 // Studio portraits of catchable fish: lightweight FishProps for guide thumbnails and fallbacks,
@@ -44,7 +44,7 @@ export class FishPortrait {
 		const fp = this.props = new FishProps();
 		this.slot = {};
 		_f.makeTranslation( PARK.x, PARK.y, PARK.z );
-		FISH_IDS.forEach( ( id, i ) => {
+		ALL_FISH_IDS.forEach( ( id, i ) => {
 
 			fp.add( 'whole', FISH[ id ].model, _f, 'side', 0.3, { cloudy: 0.08, wet: 1, seed: 0.37 } );
 			this.slot[ id ] = i;

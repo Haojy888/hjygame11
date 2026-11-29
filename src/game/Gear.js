@@ -8,6 +8,7 @@ export const UPGRADES = {
 		{ cost: 60, label: '15 磅尼龙线', lineKg: 13 },
 		{ cost: 180, label: '30 磅编织线', lineKg: 26 },
 		{ cost: 450, label: '60 磅编织线', lineKg: 50 },
+		{ cost: 850, label: '80 磅深海碳氟线', lineKg: 78 },
 	] },
 	reel: { name: '渔轮', levels: [
 		{ cost: 0, label: '旧纺车轮', reelSpeed: 1.1 },

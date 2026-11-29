@@ -516,6 +516,26 @@ function surface( prop, lodFade ) {
 		// huge scales with dark edges
 		let rims = smoothstep( 0.8, 0.97, sf ) * sfade * bodyK;
 		c *= 1.0 - rims * 0.35;
+	} else if ( pat == ${ PT( 'blueMarlin' ) } ) {
+		// Atlantic blue marlin: cobalt blue back, pale electric-blue vertical bars along flanks
+		let bars = smoothstep( 0.45, 0.85, sin( z * 78.0 + n1 * 0.8 ) ) * smoothstep( -0.35, 0.55, h ) * smoothstep( 0.15, -0.15, z ) * bodyK;
+		c = mix( c, vec3f( 0.34, 0.62, 0.96 ), bars * 0.55 );
+		c = mix( c, vec3f( 0.04, 0.11, 0.28 ), smoothstep( 0.28, 0.45, z ) * bodyK * 0.7 );
+	} else if ( pat == ${ PT( 'swordfish' ) } ) {
+		// swordfish: bronze-indigo metallic sheen along upper flank, dark flat sword bill
+		let bronze = fishBand( h, 0.18, 0.12, fwH + 0.1 ) * bodyK;
+		c = mix( c, vec3f( 0.32, 0.28, 0.24 ), bronze * 0.4 );
+		c = mix( c, vec3f( 0.05, 0.06, 0.09 ), smoothstep( 0.24, 0.32, z ) * bodyK * 0.82 );
+	} else if ( pat == ${ PT( 'sailfish' ) } ) {
+		// sailfish: electric blue flank bars and indigo sail dorsal speckled with dark spots
+		let bars = smoothstep( 0.5, 0.88, sin( z * 86.0 ) ) * smoothstep( -0.3, 0.5, h ) * smoothstep( 0.12, -0.18, z ) * bodyK;
+		c = mix( c, vec3f( 0.36, 0.68, 0.98 ), bars * 0.6 );
+		if ( P == ${ PA( 'DORSAL1' ) } ) {
+			let cell = floor( vec2f( t * 14.0, w * 28.0 ) );
+			let fc = fract( vec2f( t * 14.0, w * 28.0 ) ) - 0.5;
+			let spot = ( 1.0 - smoothstep( 0.15, 0.3, length( fc ) ) ) * step( 0.42, fishHash( cell + 4.7 ) );
+			c = mix( vec3f( 0.07, 0.15, 0.48 ), vec3f( 0.015, 0.02, 0.06 ), spot * 0.92 );
+		}
 	}
 
 	// ---- lateral line (a row of pores along a dark line)

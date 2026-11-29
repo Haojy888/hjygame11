@@ -115,6 +115,21 @@ export class VoyageWorld {
 		this.maskAnchor = new Group(); this.eventGroup.add( this.maskAnchor ); this.maskAnchor.position.y = - 10000;
 		app.sceneRenderer?.addHullMask( lathe( [ [ 0, - 0.45 ], [ 0.36, - 0.45 ], [ 0.62, - 0.08 ], [ 0.72, 0.55 ], [ 0, 0.55 ] ], 28 ).scale( 1, 1, 2.5 ).translate( 0, 0, 0.18 ), this.maskAnchor );
 		this.crate = build( '海面旧信箱', [ [ box( 0.85, 0.5, 0.6 ), 0x8b815f ], [ box( 0.6, 0.12, 0.02 ).translate( 0, 0.12, - 0.31 ), 0xd6cda8 ] ], this.eventGroup );
+		this.weatherBuoy = build( '海况气象浮标', [
+			[ cylinder( 0.55, 0.68, 0.55, 16 ), 0xd96b38 ],
+			[ cylinder( 0.44, 0.52, 0.42, 16 ).translate( 0, 0.48, 0 ), 0xeae5d5 ],
+			[ cylinder( 0.06, 0.07, 1.5, 8 ).translate( 0, 1.25, 0 ), 0x5d7074 ],
+			[ torus( 0.4, 0.03, 6, 18 ).rotateX( Math.PI / 2 ).translate( 0, 1.55, 0 ), 0xcfd3be ],
+			[ box( 0.46, 0.05, 0.32 ).rotateX( - 0.3 ).translate( 0, 0.95, 0.2 ), 0x264860 ],
+		], this.eventGroup );
+		this.weatherBuoyLamp = new Mesh( sphere( 0.14, 10, 6 ), new Material( { color: 0xf4a842, roughness: 0.25 } ) );
+		this.weatherBuoyLamp.position.y = 2.05;
+		this.weatherBuoy.add( this.weatherBuoyLamp );
+		this.legendFin = build( '远海巨影背鳍', [
+			[ box( 0.12, 0.85, 1.45 ).rotateX( - 0.22 ).translate( 0, 0.38, 0 ), 0x163978 ],
+			[ box( 0.08, 0.55, 0.8 ).rotateX( - 0.35 ).translate( 0, 0.62, - 0.45 ), 0x2f68bd ],
+			[ torus( 1.9, 0.07, 6, 24 ).rotateX( Math.PI / 2 ).translate( 0, 0.04, 0 ), 0xc8e4ec ],
+		], this.eventGroup );
 		const fish = fishGeometry( SPECIES.silverside, { lod: 2 } ).scale( 0.45, 0.45, 0.45 );
 		this.shoal = new InstancedMesh( fish, new Material( { color: 0x9ebcba, roughness: 0.4, metalness: 0.15,
 			vertex: 'v.position.x += sin( frame.time * 8.0 + v.position.z * 14.0 ) * max( 0.0, -v.position.z ) * 0.18;' } ), 42 );
@@ -213,7 +228,10 @@ export class VoyageWorld {
 		const event = voyage.event, site = event && EVENT_SITES[ event.site ];
 		this.eventGroup.visible = !! site && app.camera.position.distanceTo( V( site.x, 0, site.z ) ) < 240;
 		this.visitor.visible = event?.type === 'supply'; this.crate.visible = event?.type === 'drift';
-		this.shoal.visible = event?.type === 'shoal'; this.snow.visible = !! site && ( hour >= 19 || hour < 5 ) && event?.type === 'shoal';
+		this.weatherBuoy.visible = event?.type === 'stormBeacon';
+		this.legendFin.visible = event?.type === 'legendHunt';
+		this.shoal.visible = [ 'shoal', 'pelagicBurst', 'legendHunt' ].includes( event?.type );
+		this.snow.visible = !! site && ( hour >= 19 || hour < 5 ) && [ 'shoal', 'pelagicBurst' ].includes( event?.type );
 		if ( site ) {
 
 			this.eventGroup.position.set( site.x, 0, site.z );
@@ -222,6 +240,13 @@ export class VoyageWorld {
 			this.eventSurfaceY += ( height - this.eventSurfaceY ) * ( 1 - Math.exp( - dt * 10 ) );
 			this.visitor.position.y = this.eventSurfaceY; this.visitor.rotation.set( Math.max( - 0.2, Math.min( 0.2, ( bow - height ) * 0.4 ) ), 0, sea * 0.25 );
 			this.crate.position.set( 0, this.eventSurfaceY + 0.15, 0 ); this.crate.rotation.y = this.time * 0.025;
+			this.weatherBuoy.position.set( 0, this.eventSurfaceY + 0.05, 0 );
+			this.weatherBuoy.rotation.set( Math.cos( this.time * 1.1 ) * 0.09, this.time * 0.08, Math.sin( this.time * 0.9 ) * 0.1 );
+			const blink = ( this.time * 1.4 ) % 1 < 0.35;
+			this.weatherBuoyLamp.material.emissive.setRGB( blink ? 3.2 : 0.2, blink ? 1.8 : 0.1, blink ? 0.3 : 0 );
+			const orbit = this.time * 0.55;
+			this.legendFin.position.set( Math.cos( orbit ) * 4.5, this.eventSurfaceY - 0.15 + Math.sin( this.time * 2.4 ) * 0.22, Math.sin( orbit ) * 4.5 );
+			this.legendFin.rotation.y = - orbit;
 			for ( let i = 0; i < 42; i ++ ) {
 
 				const a = i * 2.4 + this.time * 0.22, r = 1.8 + i % 5 * 0.45;

@@ -2,6 +2,8 @@ import { WORLD } from '../world/WorldLayout.js';
 import { STAND } from './FishStand.js';
 import { CHANDLERY } from './Chandlery.js';
 import { matchesOrder } from './Orders.js';
+import { matchesBounty } from './Bounties.js';
+import { FISH } from './FishTable.js';
 
 // Minimap, lower right: the island baked once from the terrain data into a 2D canvas (depth-tinted
 // sea, reef and seagrass, sand, grass and forest by height, rock, paths, village pads, the pier,
@@ -200,22 +202,32 @@ export class Minimap {
 	updateGoal() {
 
 		const state = this.game.state, order = state.currentOrder;
+		const bounty = ! order ? state.activeBounty : null;
 		this._goalPos = null;
-		this.goalLabel.hidden = ! order;
-		if ( ! order ) return;
-		const ready = state.orderDelivered + state.inventory.filter( ( f ) => matchesOrder( order, f ) ).length >= order.count;
-		// These water points have been checked against the island's terrain and fish habitats.
+		this.goalLabel.hidden = ! order && ! bounty;
+		if ( ! order && ! bounty ) return;
 		const spots = {
 			pier: { x: WORLD.pier.x, z: WORLD.pier.zEnd + 3 },
 			shallows: { x: 20, z: - 15 },
 			reef: { x: WORLD.reef.center.x, z: WORLD.reef.center.z },
 			deep: { x: 55, z: 450 },
 		};
-		const spot = order.species === 'mullet' ? spots.shallows
-			: order.chapter === 1 ? spots.reef
-				: [ 'redSnapper', 'tuna', 'mahi' ].includes( order.species ) ? spots.deep : spots.pier;
+		if ( order ) {
+
+			const ready = state.orderDelivered + state.inventory.filter( ( f ) => matchesOrder( order, f ) ).length >= order.count;
+			const spot = order.species === 'mullet' ? spots.shallows
+				: order.chapter === 1 ? spots.reef
+					: [ 'redSnapper', 'tuna', 'mahi' ].includes( order.species ) ? spots.deep : spots.pier;
+			this._goalPos = ready ? { x: STAND.x, z: STAND.z } : spot;
+			this.goalLabel.textContent = ready ? '◇ 渔获已齐 · 返回乔的鱼摊' : '◇ 当前任务 · 推荐钓点';
+			return;
+
+		}
+		const ready = ( state.bounties?.delivered || 0 ) + state.inventory.filter( ( f ) => matchesBounty( bounty, f ) ).length >= bounty.count;
+		const hab = FISH[ bounty.species ]?.habitat || {};
+		const spot = hab.deep ? spots.deep : hab.reef ? spots.reef : hab.shallows && ! hab.pier ? spots.shallows : spots.pier;
 		this._goalPos = ready ? { x: STAND.x, z: STAND.z } : spot;
-		this.goalLabel.textContent = ready ? '◇ 渔获已齐 · 返回乔的鱼摊' : '◇ 当前任务 · 推荐钓点';
+		this.goalLabel.textContent = ready ? '◇ 悬赏已齐 · 返回乔的鱼摊' : `◇ 悬赏 · ${ bounty.title }`;
 
 	}
 
@@ -367,7 +379,7 @@ export class Minimap {
 		const navigation = this.game.worldMap?.navigation;
 		this.navigationLabel.hidden = ! navigation;
 		this._toggle( this.navigationLabel, 'is-arrived', !! navigation?.arrived );
-		this.goalLabel.hidden = !! navigation || ! this.game.state.currentOrder;
+		this.goalLabel.hidden = !! navigation || ( ! this.game.state.currentOrder && ! this.game.state.activeBounty );
 		if ( navigation ) {
 
 			const { destination, metrics, hint } = navigation;
