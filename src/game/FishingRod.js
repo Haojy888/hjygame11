@@ -97,6 +97,8 @@ export class FishingRod {
 		this.bobber = new Vector3();
 		this.bobberVel = new Vector3();
 		this.dip = 0; // bobber pulled under (bite cues / fish on)
+		this.bobberShiftX = 0; // subtle lateral bobber tug from FishAI intent
+		this.bobberShiftZ = 0;
 		this.waterY = 0;
 		this.depth = 0; // water depth under the bobber (from the query's floor)
 		this.lineOut = 0; // m of line out
@@ -288,8 +290,8 @@ export class FishingRod {
 
 	}
 
-	// ---- per frame. fight: { distance, tension, surge } while fighting
-	update( dt, { visible, fight = null } ) {
+	// ---- per frame. fight: { distance, tension, surge } while fighting; wind: { x, z, speed } optional aerodynamic drift
+	update( dt, { visible, fight = null, wind = null } ) {
 
 		this.t += dt;
 		const cam = this.camera;
@@ -447,12 +449,21 @@ export class FishingRod {
 		const ground = this.terrain.heightAt( this.bobber.x, this.bobber.z );
 		if ( this.state === 'flying' ) {
 
-			// ballistic with a little drag, capped by the rod's casting range
+			// ballistic with aerodynamic drag and real wind drift, capped by the rod's casting range
 			this.bobberVel.y -= GRAV * dt;
+			if ( wind && wind.speed > 0.5 ) {
+
+				// Wind subtly pushes the light bobber in flight (headwind shortens, tailwind extends cast)
+				const wPush = Math.min( 22, wind.speed ) * 0.14;
+				this.bobberVel.x += ( wind.x || 0 ) * wPush * dt;
+				this.bobberVel.z += ( wind.z || 0 ) * wPush * dt;
+
+			}
 			this.bobberVel.multiplyScalar( Math.exp( - dt * 0.25 ) );
 			this.bobber.addScaledVector( this.bobberVel, dt );
+			const maxRange = this.castM * ( wind ? 1 + Math.max( - 0.18, Math.min( 0.18, ( ( wind.x || 0 ) * this.bobberVel.x + ( wind.z || 0 ) * this.bobberVel.z ) / Math.max( 1, Math.hypot( this.bobberVel.x, this.bobberVel.z ) ) * ( wind.speed || 0 ) * 0.012 ) ) : 1 );
 			const range = Math.hypot( this.bobber.x - this.tip.x, this.bobber.z - this.tip.z );
-			if ( range > this.castM ) {
+			if ( range > maxRange ) {
 
 				this.bobberVel.x *= 0.5;
 				this.bobberVel.z *= 0.5;
@@ -473,7 +484,7 @@ export class FishingRod {
 
 		} else if ( this.state === 'floating' ) {
 
-			// riding the waves; dips with the bite cues
+			// riding the waves; dips and gently tugs sideways with FishAI intent
 			const bob = Math.sin( this.t * 2.1 ) * 0.008;
 			const yT = this.waterY + 0.012 + bob - this.dip * 0.09;
 			this.bobber.y += ( yT - this.bobber.y ) * ( 1 - Math.exp( - dt * 12 ) );
@@ -530,11 +541,17 @@ export class FishingRod {
 		this.lineMesh.visible = visible && out;
 		this.bobberMesh.visible = visible && out && this.state !== 'landing';
 		this.bobberMesh.position.copy( this.bobber );
+		if ( this.state === 'floating' ) {
+
+			this.bobberMesh.position.x += this.bobberShiftX || 0;
+			this.bobberMesh.position.z += this.bobberShiftZ || 0;
+
+		}
 		// a real float is a few pixels at casting range: grow it with distance so it stays readable
 		const camD = this.bobber.distanceTo( cam.position );
 		this.bobberMesh.scale.setScalar( Math.max( 1, camD / 7 ) );
-		// bobber tilts toward the pull
-		this.bobberMesh.rotation.set( this.dip * 0.4, 0, 0 );
+		// bobber tilts toward the pull (vertical dip + lateral fish nudge)
+		this.bobberMesh.rotation.set( this.dip * 0.4 + ( this.bobberShiftZ || 0 ) * 2.5, 0, - ( this.bobberShiftX || 0 ) * 2.5 );
 
 	}
 

@@ -188,11 +188,20 @@ export class AppUI {
 			weather.addInfo( { label: '当前天气', get: () => app.weather.thunderstorm ? '雷暴 · 大雨'
 				: app.weather.rain ? '下雨' : '无降雨' } );
 			weather.addInfo( { label: '体验风浪', get: () => '海洋 → 海况 → 风暴' } );
-			weather.addInfo( { label: '潮位', get: () => `${ ( app.game?.secrets?.tide || 0 ).toFixed( 2 ) } 米 · 低潮约在 6 时、18 时` } );
+			weather.addInfo( { label: '潮汐', get: () => {
+
+				const ts = app.game?.tideSystem?.state;
+				if ( ! ts ) return `${ ( app.game?.secrets?.tide || 0 ).toFixed( 2 ) } 米 · 低潮约在 6 时、18 时`;
+				const sign = ts.tide >= 0 ? '+' : '';
+				const arrow = ts.trend === 'rising' ? '↑' : ts.trend === 'falling' ? '↓' : '·';
+				return `${ sign }${ ts.tide.toFixed( 2 ) }m ${ arrow }${ ts.phaseLabel }（${ ts.springLabel }）· 下次${ ts.nextExtreme.label } ${ ts.nextExtreme.clock }${ ts.exposedFlats ? ' · 礁盘可赶海' : '' }`;
+
+			} } );
 
 		}
 		const sun = sky.addFolder( '太阳', { icon: 'clock' } );
 		sun.addTimeOfDay( { object: app.settings, key: 'timeOfDay' } );
+		sun.addSlider( { label: '月相天数', object: app.settings, key: 'day', min: 0, max: 29, step: 1, format: ( v ) => `第 ${ Math.round( v ) + 1 } 天`, tooltip: '12 小时 25 分月球潮汐周期随日期顺延，并呈现大潮/小潮潮差变化。' } );
 		sun.addSlider( { label: '太阳方位角', object: app.settings, key: 'sunAzimuth', min: - 180, max: 180, step: 1, format: ( v ) => `${ Math.round( v ) }°`, tooltip: '调整太阳绕岛运行的方向。0° 为实际轨迹：东升西落。' } );
 		let speed = null;
 		sun.addToggle( { label: '时间流逝', object: s, key: 'advance', onChange: ( v ) => {

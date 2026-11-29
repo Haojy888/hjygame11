@@ -11,6 +11,7 @@ import { matchesOrder } from './Orders.js';
 import { matchesBounty } from './Bounties.js';
 import { FISH } from './FishTable.js';
 import { SECRET_SITES } from './Secrets.js';
+import { TIDAL_FORAGE_SITES } from './TideSystem.js';
 
 const CSS = `
 .gm-worldmap { position: absolute; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: auto;
@@ -107,10 +108,19 @@ export function mapSelection( entries, x, y, selectedId, radius = 18 ) {
 
 export function mapLocations( game ) {
 
+	const joeV = game.stand?.vendor;
+	const martaV = game.chandlery?.vendor;
+	const joePos = joeV?.position || STAND;
+	const martaPos = martaV?.position || CHANDLERY;
+	const joeWhere = joeV?.routine && joeV.atStall === false ? `（${ joeV.walking ? '前往' : '' }${ joeV.routine.placeLabel }）` : '';
+	const martaWhere = martaV?.routine && martaV.atStall === false ? `（${ martaV.walking ? '前往' : '' }${ martaV.routine.placeLabel }）` : '';
+	const joeHint = joeV?.routine ? `${ joeV.routine.phaseLabel }日程 · ${ joeV.routine.placeLabel }：${ joeV.routine.activity } · 靠近按 E 交谈或卖鱼` : LOCATION_HINTS.joe;
+	const martaHint = martaV?.routine ? `${ martaV.routine.phaseLabel }日程 · ${ martaV.routine.placeLabel }：${ martaV.routine.activity } · 靠近按 E 补给或改装` : LOCATION_HINTS.marta;
+
 	const entries = [
 		{ id: 'harbor', icon: '港', label: '港口码头', x: WORLD.pier.x, z: WORLD.pier.zEnd, color: '#f4d28c' },
-		{ id: 'joe', icon: '乔', label: '乔 · 鱼摊', x: STAND.x, z: STAND.z, color: '#ffd284' },
-		{ id: 'marta', icon: '玛', label: '玛尔塔 · 船具店', x: CHANDLERY.x, z: CHANDLERY.z, color: '#83ded0' },
+		{ id: 'joe', icon: '乔', label: `乔 · 鱼摊${ joeWhere }`, x: joePos.x, z: joePos.z, hint: joeHint, color: '#ffd284' },
+		{ id: 'marta', icon: '玛', label: `玛尔塔 · 船具店${ martaWhere }`, x: martaPos.x, z: martaPos.z, hint: martaHint, color: '#83ded0' },
 		{ id: 'coast', icon: '1', label: '近岸浅滩', x: 20, z: - 15, color: '#89ded9' },
 	];
 	if ( game.state.isGroundUnlocked( 'reef' ) ) entries.push( { id: 'reef', icon: '2', label: '珊瑚礁钓场', x: WORLD.reef.center.x, z: WORLD.reef.center.z, color: '#89ded9' } );
@@ -174,6 +184,32 @@ export function mapLocations( game ) {
 		id: 'secret-' + site.id, icon: '✧', label: site.name + ( game.state.secrets.found.includes( site.id ) ? ' · 已记录' : ' · 环境见闻' ),
 		...game.secrets.point( site.id ), underwater: site.id === 'storm', hint: game.secrets.hint( site.id ), color: '#b3e1c5',
 	} );
+	if ( game.tideSystem ) {
+
+		const ts = game.tideSystem.state;
+		const tf = game.state?.tidalForage;
+		const doneSet = new Set( tf?.lastCycle === ts.cycleId ? ( tf.collectedInCycle || [] ) : [] );
+		for ( const site of TIDAL_FORAGE_SITES ) {
+
+			const groundY = game.app?.terrainData?.heightAt?.( site.x, site.z ) ?? - 0.15;
+			const exposed = ts.tide <= groundY + 0.10;
+			const gathered = doneSet.has( site.id );
+			entries.push( {
+				id: 'forage-' + site.id,
+				icon: '贝',
+				label: `${ site.name } · ${ exposed ? ( gathered ? '本潮已拾' : '退潮可赶海' ) : '涨潮淹没中' }`,
+				x: site.x,
+				z: site.z,
+				underwater: false,
+				color: exposed && ! gathered ? '#8ef2d6' : '#6f8e98',
+				hint: exposed
+					? ( gathered ? '本轮退潮已采完 · 下一轮月球潮汐（约 12 小时 25 分后）重新刷新' : `${ site.zone }已露出水面 · 步行靠近按 G 赶海，可获 $${ site.reward } 与免费鱼饵` )
+					: `当前水位 ${ ts.tide >= 0 ? '+' : '' }${ ts.tide.toFixed( 2 ) }m（下次${ ts.nextExtreme.label }约 ${ ts.nextExtreme.clock }）· 等退潮露出礁盘后可步行赶海`,
+			} );
+
+		}
+
+	}
 	entries.push( ...( game.landmarks?.locations() || [] ) );
 	entries.push( ...( game.landmarks?.spottedLocations?.() || [] ) );
 	for ( const survey of MARINE_SURVEYS ) {

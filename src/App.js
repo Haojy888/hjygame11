@@ -88,6 +88,7 @@ export class App {
 		const graphics = loadGraphics();
 		this.settings = {
 			timeOfDay: 16.2,
+			day: 0, // continuous lunar day counter for 12h25m tide progression
 			sunAzimuth: 0, // degrees: turns the sun's daily path about the vertical
 			timeSpeed: 0, // hours per real second
 			exposure: 0.55,
@@ -775,7 +776,14 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.updateFPS( frameTime );
 		G.dt.value = dt;
 		G.time.value += dt;
-		if ( s.timeSpeed !== 0 ) s.timeOfDay = ( s.timeOfDay + dt * s.timeSpeed + 24 ) % 24;
+		if ( s.timeSpeed !== 0 ) {
+
+			const nextH = s.timeOfDay + dt * s.timeSpeed;
+			if ( nextH >= 24 ) s.day = ( s.day || 0 ) + Math.floor( nextH / 24 );
+			else if ( nextH < 0 ) s.day = Math.max( 0, ( s.day || 0 ) + Math.floor( nextH / 24 ) );
+			s.timeOfDay = ( ( nextH % 24 ) + 24 ) % 24;
+
+		}
 
 		// ---- player / boat (boat physics first so the cameras follow this frame's pose)
 		if ( this.input.hit( 'KeyF' ) ) this.setFreeCam( ! this.freeCam );
@@ -1018,11 +1026,12 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		f.up.set( 0, 1, 0 ).applyQuaternion( cam.quaternion );
 		const h = this.cameraWaterHeight ?? 0;
 		const coast = this.terrainData.coastDistance( p.x, p.z ).d;
+		const surfMul = this.game?.tideSystem?.surfAmpMul ?? 1;
 		this.audio.update( dt, {
 			listener: { position: p, forward: f.fwd, up: f.up },
 			underwater: p.y < h ? 1 : 0,
 			depthBelowSurface: Math.max( 0, h - p.y ),
-			surfIntensity: Math.min( 1, this.shore.amplitude.value / 0.6 ),
+			surfIntensity: Math.min( 1, ( this.shore.amplitude.value / 0.6 ) * surfMul ),
 			distanceToShore: Math.abs( coast ),
 			coastDistance: coast,
 			waveHeight: this.shore.amplitude.value * 2,

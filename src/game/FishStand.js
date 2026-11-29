@@ -57,7 +57,7 @@ export class FishStand {
 			greeting: '让我看看你钓到了什么。价格公道，现款结算。',
 			idle: '没鱼可卖？码头附近的蓝纹石鲈正咬钩呢。',
 			material: this.material,
-			stall: { x: STAND.x, y, z: STAND.z, yaw: STAND.yaw, fixedY: y + STALL_FLOOR },
+			stall: { x: STAND.x, y, z: STAND.z, yaw: STAND.yaw, fixedY: y + STALL_FLOOR, terrain, colliders },
 			// realistic character (Rocketbox, MIT): the stand-in shows until it has loaded
 			character: { url: ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/characters/joe.glb', idle: 'idle_neutral_01', talk: 'gestic_talk_relaxed_01', greet: 'wave_01' },
 		} );

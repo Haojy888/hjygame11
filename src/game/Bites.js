@@ -77,6 +77,7 @@ export function fishingConditions( options = null ) {
 
 	}
 	const tide = Number.isFinite( options.tide ) ? options.tide : 0;
+	const tideTrend = options.tideTrend || 'slack';
 	const rain = !! options.rain;
 	const thunderstorm = !! options.thunderstorm;
 	const baitId = typeof options.bait === 'string' && Object.hasOwn( BAITS, options.bait ) ? options.bait : 'standard';
@@ -84,15 +85,16 @@ export function fishingConditions( options = null ) {
 	const hotspot = options.hotspot || null; // 'shoal' | 'legend' | null
 
 	let tideState = 'mid';
-	let rareMul = 1, predatorMul = 1, bottomMul = 1, delayMul = 1, weightExp = 2.2, legendaryMul = 1;
+	let rareMul = 1, predatorMul = 1, bottomMul = 1, shallowsPelagicMul = 1, delayMul = 1, weightExp = 2.2, legendaryMul = 1;
 	const tags = [];
 
-	// Tide window (Secrets.js tideAt ranges -0.65 .. +0.65 m)
+	// Tide window (12h25m lunar semidiurnal tide -0.68 .. +0.68 m)
 	if ( tide >= 0.35 ) {
 
 		tideState = 'high';
 		rareMul *= 1.35;
 		predatorMul *= 1.2;
+		shallowsPelagicMul *= 1.45;
 		delayMul *= 0.9;
 		weightExp -= 0.15;
 		legendaryMul *= 1.4;
@@ -106,6 +108,13 @@ export function fishingConditions( options = null ) {
 		delayMul *= 0.93;
 		weightExp -= 0.1;
 		tags.push( '低潮觅食' );
+
+	}
+	if ( tideTrend === 'rising' && tide > - 0.25 ) {
+
+		shallowsPelagicMul *= 1.25;
+		delayMul *= 0.95;
+		if ( ! tags.includes( '高潮窗口' ) ) tags.push( '涨潮鱼群入湾' );
 
 	}
 
@@ -168,11 +177,13 @@ export function fishingConditions( options = null ) {
 
 	return {
 		tideState,
+		tideTrend,
 		weatherState,
 		baitId,
 		rareMul,
 		predatorMul,
 		bottomMul,
+		shallowsPelagicMul,
 		delayMul: Math.max( 0.5, Math.min( 1.4, delayMul ) ),
 		weightExp: Math.max( 1.25, Math.min( 2.4, weightExp ) ),
 		legendaryMul: options.allowLegendary ? legendaryMul : 0,
@@ -203,6 +214,12 @@ function speciesWeight( id, habitat, hour, options, cond ) {
 	if ( f.rarity <= 0.45 ) x *= cond.rareMul;
 	if ( f.fight >= 0.7 ) x *= cond.predatorMul;
 	if ( f.habitat.reef || f.habitat.shallows ) x *= cond.bottomMul;
+	// Rising/high tide pushes bay/pier predators & mid-water schools into shallow water
+	if ( ( habitat.shallows > 0.25 || habitat.pier > 0.25 ) && ( f.habitat.bay || f.habitat.pier || f.habitat.reef ) ) {
+
+		x *= cond.shallowsPelagicMul || 1;
+
+	}
 	x *= baitSpeciesMultiplier( cond.baitId, id, { hour, habitat } );
 	return x;
 

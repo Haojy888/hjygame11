@@ -29,6 +29,11 @@ import { LandmarksController } from './LandmarksController.js';
 import { surveyDestination, surveyTitles } from './MarineSurvey.js';
 import { DriftBottleWorld } from '../world/DriftBottleWorld.js';
 import { DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
+import { FishAI } from './FishAI.js';
+import { TideSystem, evaluateReefClearance } from './TideSystem.js';
+import { TidalForageWorld } from '../world/TidalForageWorld.js';
+import { DUSK_BANTER, pickNpcBark } from './NpcRoutine.js';
+import { G } from '../core/Globals.js';
 
 // how long the catch card stays up unless dismissed (ms)
 const CATCH_CARD_MS = 9000;
@@ -70,10 +75,16 @@ export class Game {
 		this._seaDirection = new Vector3();
 		this.fieldCamera = new FieldCamera( this );
 		this.voyage = new VoyageController( this );
+		this.tideSystem = new TideSystem( G.seaLevel.value );
 		this.secrets = new SecretsController( this );
 		this.landmarks = new LandmarksController( this );
 		this.driftBottles = new DriftBottleWorld( { scene: app.scene } );
+		this.tidalForage = new TidalForageWorld( { scene: app.scene, terrain: app.terrainData } );
 		this._driftT = 0;
+		this._barkTimers = { joe: 6, marta: 10, dusk: 3 };
+		this._barkSeq = 0;
+		this._banterQueue = null;
+		this._reefWarnCd = 0;
 		this.catchStreak = 0;
 		this._caveVisits = 0;
 		if ( app.player ) {
@@ -300,7 +311,7 @@ export class Game {
 		if ( ! this.driftBottles ) return;
 		this._driftT = ( this._driftT || 0 ) + dt;
 		const app = this.app, p = app.player, inp = app.input, ui = app.ui?.ui;
-		const seaLevel = this.secrets?.tide ?? 0;
+		const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
 		const radius = p.mode === 'boat' ? 9.5 : 7.5;
 		const near = this.driftBottles.update( dt, this._driftT, seaLevel, this.state?.driftBottles?.found, p.position, radius );
 		if ( ! near ) return;
@@ -309,6 +320,118 @@ export class Game {
 			|| inp.enabled === false || inp.focused === false || inp.interrupted ) return;
 		if ( ! p.prompt ) p.prompt = { key: 'G', text: `拾取漂流瓶 · ${ near.zone }` };
 		if ( inp.hit( 'KeyG' ) ) this.collectDriftBottle( near.id );
+
+	}
+
+	collectTidalForage( siteId ) {
+
+		const cycleId = this.tideSystem?.state?.cycleId ?? 0;
+		const res = this.state.collectTidalForage?.( siteId, cycleId );
+		if ( ! res ) return null;
+		this.app.audio?.chime?.( 'bottle' );
+		const baitNote = res.baitAwarded ? ` · 附得 ${ res.baitAwarded.name } ×${ res.baitAwarded.count }` : '';
+		this.toast( `退潮赶海「${ res.site.name }」拾得 ${ res.findName } · +$${ res.reward }${ baitNote }`, 4600 );
+		return res;
+
+	}
+
+	updateTidalForage( dt ) {
+
+		if ( ! this.tidalForage ) return;
+		const app = this.app, p = app.player, inp = app.input, ui = app.ui?.ui;
+		const ts = this.tideSystem?.state;
+		const seaLevel = ts?.tide ?? this.secrets?.tide ?? 0;
+		const cycleId = ts?.cycleId ?? 0;
+		const tf = this.state?.tidalForage;
+		const collected = tf?.lastCycle === cycleId ? tf.collectedInCycle : [];
+		const near = this.tidalForage.update( this._driftT || 0, seaLevel, collected, p.position, 3.6 );
+		if ( ! near ) return;
+		if ( app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start || this.guide?.open
+			|| this.hud?.invOpen || this.hud?.standOpen || this.hud?.catchOpen || this.fight || this.landing || this.rescueHold > 0
+			|| inp.enabled === false || inp.focused === false || inp.interrupted ) return;
+		if ( near.gathered ) {
+
+			if ( ! p.prompt && p.mode === 'walk' ) p.prompt = { key: '已拾', text: `${ near.name }本轮退潮已采完 · 下一轮退潮刷新` };
+			return;
+
+		}
+		if ( ! near.exposed ) {
+
+			if ( ! p.prompt ) p.prompt = { key: '涨潮', text: `${ near.name }淹没在水下 · 下次枯潮约 ${ ts?.nextExtreme?.clock || '18:00' } 露出可赶海` };
+			return;
+
+		}
+		if ( p.mode !== 'walk' || this.rod?.equipped ) {
+
+			if ( ! p.prompt && p.mode === 'walk' ) p.prompt = { key: 'R', text: `先收起鱼竿，再在${ near.name }按 G 赶海` };
+			return;
+
+		}
+		if ( ! p.prompt ) p.prompt = { key: 'G', text: `低潮赶海 · ${ near.name }（收集贝类与活饵）` };
+		if ( inp.hit( 'KeyG' ) ) this.collectTidalForage( near.id );
+
+	}
+
+	updateNpcBarks( dt, p, env ) {
+
+		if ( ! this.hud?.showBark || ! this.vendors?.length ) return;
+		const app = this.app, ui = app.ui?.ui;
+		const quiet = app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start
+			|| this.hud.invOpen || this.hud.standOpen || this.hud.catchOpen || this.fight || this.landing;
+
+		// Deliver queued second line of two-NPC dusk banter
+		if ( this._banterQueue ) {
+
+			this._banterQueue.delay -= dt;
+			if ( this._banterQueue.delay <= 0 ) {
+
+				const q = this._banterQueue;
+				this._banterQueue = null;
+				if ( ! quiet ) this.hud.showBark( q.speaker, q.line, 4400 );
+
+			}
+
+		}
+
+		const timers = this._barkTimers || ( this._barkTimers = { joe: 6, marta: 10, dusk: 3 } );
+		for ( const k in timers ) if ( timers[ k ] > 0 ) timers[ k ] = Math.max( 0, timers[ k ] - dt );
+		if ( quiet || p.mode !== 'walk' ) return;
+
+		// Special two-NPC dusk sunset beach banter when Joe & Marta are chatting together
+		const joe = this.stand?.vendor, marta = this.chandlery?.vendor;
+		if ( joe && marta && joe.routine?.phase === 'dusk' && marta.routine?.phase === 'dusk' && ! joe.walking && ! marta.walking && timers.dusk <= 0 ) {
+
+			const mx = ( joe.position.x + marta.position.x ) * 0.5;
+			const mz = ( joe.position.z + marta.position.z ) * 0.5;
+			if ( Math.hypot( p.position.x - mx, p.position.z - mz ) < 11 ) {
+
+				const pair = DUSK_BANTER[ ( this._barkSeq ++ ) % DUSK_BANTER.length ];
+				this.hud.showBark( pair[ 0 ].speaker, pair[ 0 ].line, 4000 );
+				this._banterQueue = { speaker: pair[ 1 ].speaker, line: pair[ 1 ].line, delay: 3.8 };
+				timers.dusk = 48;
+				timers.joe = 30;
+				timers.marta = 30;
+				return;
+
+			}
+
+		}
+
+		// Solo proximity ambient barks as you pass Joe or Marta on the pier / beach / village
+		for ( const v of this.vendors ) {
+
+			if ( ! v.id || timers[ v.id ] > 0 ) continue;
+			const d = Math.hypot( p.position.x - v.position.x, p.position.z - v.position.z );
+			if ( d < 9.5 && Math.abs( p.position.y - v.position.y ) < 3 ) {
+
+				const bark = pickNpcBark( v.id, env, this._barkSeq ++ );
+				if ( bark ) this.hud.showBark( bark.speaker, bark.line, 4000 );
+				timers[ v.id ] = 28;
+				break;
+
+			}
+
+		}
 
 	}
 
@@ -803,10 +926,34 @@ export class Game {
 
 		// bites and the fight
 		if ( ! fishingPaused && rod.state === 'floating' ) this.updateBite( dt );
-		else if ( ! this.fight ) rod.dip = Math.max( 0, rod.dip - ( fishingPaused ? 0 : dt ) * 4 );
+		else if ( ! this.fight ) {
+
+			rod.dip = Math.max( 0, rod.dip - ( fishingPaused ? 0 : dt ) * 4 );
+			if ( rod.bobberShiftX ) rod.bobberShiftX *= Math.exp( - ( fishingPaused ? 0 : dt ) * 8 );
+			if ( rod.bobberShiftZ ) rod.bobberShiftZ *= Math.exp( - ( fishingPaused ? 0 : dt ) * 8 );
+
+		}
 		if ( this.fight && ! fishingPaused ) this.updateFight( dt, lmb );
 
-		rod.update( fishingPaused ? 0 : dt, { visible: can, fight: this.fight } );
+		const wind = this.tideSystem ? { x: this.tideSystem.windX, z: this.tideSystem.windZ, speed: this.tideSystem.windSpeed } : null;
+		rod.update( fishingPaused ? 0 : dt, { visible: can, fight: this.fight, wind } );
+		// Feed live bobber & FishAI state to nearby 3D swimming fish schools
+		if ( app.reef?.setBaitLure ) {
+
+			if ( rod.state === 'floating' && this.bite?.aiState && this.bite.aiState !== 'patrol' ) {
+
+				app.reef.setBaitLure( {
+					x: rod.bobber.x,
+					y: rod.bobber.y,
+					z: rod.bobber.z,
+					state: this.bite.aiState,
+					orbitAngle: this.bite.intent?.orbitAngle ?? 0,
+					orbitRadius: this.bite.intent?.orbitRadius ?? 1.2,
+				} );
+
+			} else app.reef.setBaitLure( null );
+
+		}
 		// the landed fish hangs on the end of the line, turned to face you, then goes in the cooler. With
 		// the HUD the catch card comes up once the fish has swung in, and the fish stays (slowly turning)
 		// until the card is dismissed (click, E, Esc) or times out.
@@ -856,13 +1003,14 @@ export class Game {
 
 		this.updateBoat( dt );
 
-		// the traders (daily routine driven by in-game clock & weather)
+		// the traders (GTA-style multi-location daily routines driven by clock & weather)
 		const npcEnv = this._npcEnv || ( this._npcEnv = { hour: 12, rain: 0, thunderstorm: false } );
 		npcEnv.hour = this.hour;
-		npcEnv.rain = app.weather?.rainAmount || 0;
+		npcEnv.rain = app.weather?.rainIntensity ?? app.weather?.rainAmount ?? 0;
 		npcEnv.thunderstorm = !! app.weather?.thunderstorm;
-		for ( const v of this.vendors ) v.update( dt, p.mode === 'walk' ? p.position : null, npcEnv );
+		for ( const v of this.vendors ) v.update( dt, p.mode === 'walk' ? p.position : null, npcEnv, app.audio );
 		this.updateVendors( inp, p );
+		this.updateNpcBarks( dt, p, npcEnv );
 		this.updateStory( dt );
 		this.updateSeaJournal( dt );
 		this.updateExpedition();
@@ -871,6 +1019,7 @@ export class Game {
 		this.secrets?.update();
 		this.landmarks?.update();
 		this.updateDriftBottles( dt );
+		this.updateTidalForage( dt );
 
 		// prompts when the player has nothing to say
 		if ( fishingPaused && can && rod.equipped ) p.prompt = this.prompt();
@@ -883,18 +1032,42 @@ export class Game {
 		if ( this.hud && this.hud.portrait ) this.hud.portrait.update( dt );
 		const baitId = this.state?.equippedBait || 'standard';
 		const bCtl = app.boatCtl;
+		let clearance = null;
+		if ( aboard && bCtl && app.terrainData ) {
+
+			const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
+			const groundY = app.terrainData.heightAt( bCtl.position.x, bCtl.position.z );
+			clearance = evaluateReefClearance( groundY, seaLevel, this.state?.boatId );
+			if ( this._reefWarnCd > 0 ) this._reefWarnCd = Math.max( 0, this._reefWarnCd - dt );
+			if ( bCtl.driven && ! bCtl.moored && clearance.status === 'grounding' && this._reefWarnCd <= 0 ) {
+
+				this._reefWarnCd = 12;
+				this.toast( `浅礁吃水警告（水深 ${ clearance.waterDepth.toFixed( 1 ) }m）· 当前潮位偏低，注意绕开暗礁或减速！`, 3200 );
+
+			}
+
+		}
 		const helm = aboard && bCtl ? {
 			knots: ( bCtl.speed || 0 ) * 1.94384,
 			heading: ( ( Math.round( ( Math.atan2( Math.sin( bCtl.getYaw?.() || 0 ), - Math.cos( bCtl.getYaw?.() || 0 ) ) * 180 / Math.PI ) ) % 360 ) + 360 ) % 360,
 			cruise: !! bCtl.cruiseActive,
 			anchored: !! bCtl.anchored,
 			driven: !! bCtl.driven,
+			clearance,
+		} : null;
+		const fishAI = rod.state === 'floating' && this.bite?.aiState ? {
+			state: this.bite.aiState,
+			label: this.bite.intent?.label || '',
+			awareness: this.bite.awareness || 0,
+			suspicion: this.bite.suspicion || 0,
 		} : null;
 		if ( this.hud ) this.hud.update( {
 			rescue: capsized || this.rescueHold > 0 ? { capsized, hold: Math.min( 1, this.rescueHold / 2 ) } : null,
 			fuel: aboard ? { litres: this.state.fuelL, tank: this.state.stats.fuelL } : null,
 			sonar: aboard && this.state.stats.finder ? this._sonar : null,
 			helm,
+			tide: this.tideSystem?.state || null,
+			fishAI,
 			streak: this.catchStreak || 0,
 			bait: rod.equipped ? { id: baitId, name: BAITS[ baitId ].name, count: baitCountLabel( this.state?.baits, baitId ) } : null,
 			fight: this.fight,
@@ -933,9 +1106,13 @@ export class Game {
 			case 'windup': return { key: '左键', text: '松开抛竿（蓄力越久，抛得越远）' };
 			case 'flying': return null;
 			case 'floating':
-				if ( b && b.phase === 'take' ) return { key: '左键', text: '快提竿！' };
+				if ( b && b.phase === 'take' ) return { key: '左键', text: '快提竿！精准刺鱼窗口！' };
+				if ( b && b.aiState === 'nibble' ) return { key: '…', text: '鱼在轻口试探 · 浮漂微颤，等彻底沉水再提竿' };
+				if ( b && b.aiState === 'inspect' ) return { key: '…', text: '鱼正绕饵观察 · 稳住鱼竿，切勿提前抽线' };
+				if ( b && b.aiState === 'curious' ) return { key: '…', text: '水下有鱼影靠近试探… · 保持静止' };
+				if ( b && b.aiState === 'flee' ) return { key: '右键', text: '鱼受惊游远了 · 等待下一群鱼或右键重抛' };
 				if ( b && b.phase === 'nibble' ) return { key: '…', text: '鱼在试探鱼饵 · 等浮漂被拉入水中再提竿' };
-				return { key: '右键', text: '等待鱼咬钩 · 点击鼠标右键收线' };
+				return { key: '右键', text: '等待鱼群靠近 · 点击鼠标右键收线' };
 			case 'retrieving': return { key: '右键', text: '正在收线' };
 			case 'fighting': return this.fight && this.fight.tension > this.fight.band[ 1 ]
 				? { key: '左键', text: '鱼线张力过大 · 快松手！' }
@@ -974,8 +1151,9 @@ export class Game {
 
 				this._sonarT = 0.5;
 				const x = b.position.x, z = b.position.z;
-				const depth = Math.max( 0, - app.terrainData.heightAt( x, z ) );
-				const h = this.habitatAtPoint( x, z, depth );
+				const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
+				const depth = Math.max( 0, seaLevel - app.terrainData.heightAt( x, z ) );
+				const h = this.habitatAtPoint( x, z, Math.max( 0, - app.terrainData.heightAt( x, z ) ) );
 				const unlocked = s.canFishAt( h );
 				let rich = 0;
 				if ( unlocked ) for ( const k in h ) rich += h[ k ];
@@ -1003,7 +1181,29 @@ export class Game {
 		if ( p.mode === 'walk' ) for ( const v of this.vendors ) if ( v.inRange( p.position ) ) near = v;
 		for ( const v of this.vendors ) v.talking = !! ( hud && hud.standOpen && hud.vendor === v );
 		if ( hud && hud.standOpen && ( ! near || near !== hud.vendor ) ) hud.closeStand();
-		if ( ! near || this.fight || this._cardDismissed || ( hud && hud.catchOpen ) ) return;
+		if ( ! near ) {
+
+			if ( p.mode === 'walk' && ! p.prompt && ! this.fight && ! this._cardDismissed && ! ( hud && hud.catchOpen ) ) {
+
+				for ( const v of this.vendors ) {
+
+					if ( v.nearEmptyStall?.( p.position ) ) {
+
+						const shortName = v.name.split( ' ·' )[ 0 ];
+						const place = v.routine?.placeLabel || '岛上他处';
+						const act = v.routine?.activity || '外出中';
+						p.prompt = { key: 'M', text: `${ shortName }目前在${ place }（${ act }）· 按 M 查看实时位置` };
+						break;
+
+					}
+
+				}
+
+			}
+			return;
+
+		}
+		if ( this.fight || this._cardDismissed || ( hud && hud.catchOpen ) ) return;
 		if ( ! p.prompt ) p.prompt = { key: 'E', text: hud && hud.standOpen ? '离开' : `与${ near.name.split( ' ·' )[ 0 ] }交谈` };
 		if ( inp.hit( 'KeyE' ) ) {
 
@@ -1069,8 +1269,10 @@ export class Game {
 			}
 
 		}
+		const ts = this.tideSystem?.state;
 		return {
-			tide: this.secrets?.tide ?? 0,
+			tide: ts?.tide ?? this.secrets?.tide ?? 0,
+			tideTrend: ts?.trend || 'slack',
 			rain: !! this.app?.weather?.rain,
 			thunderstorm: !! this.app?.weather?.thunderstorm,
 			bait: s?.equippedBait || 'standard',
@@ -1131,7 +1333,15 @@ export class Game {
 
 		const habitat = this.habitat();
 		if ( ! this.checkFishingAccess( habitat ) ) return;
-		this.bite = { phase: 'wait', t: biteDelay( habitat, this.hour, Math.random, this.fishingContext( this.rod.bobber ) ) };
+		const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
+		const groundY = this.app?.terrainData?.heightAt?.( this.rod.bobber.x, this.rod.bobber.z ) ?? - 3;
+		this.bite = new FishAI( {
+			habitat,
+			hour: this.hour,
+			context: this.fishingContext( this.rod.bobber ),
+			depth: Math.max( 0.3, seaLevel - groundY ),
+			rng: Math.random,
+		} );
 
 	}
 
@@ -1141,6 +1351,39 @@ export class Game {
 		const b = this.bite;
 		if ( ! b ) return;
 		if ( ! this.checkFishingAccess( this.habitat() ) ) return;
+
+		// Full 3-layer GTA FishAI state machine
+		if ( typeof b.update === 'function' ) {
+
+			const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
+			const groundY = this.app?.terrainData?.heightAt?.( rod.bobber.x, rod.bobber.z ) ?? - 3;
+			let boatNoise = 0;
+			const bc = this.app?.boatCtl;
+			if ( bc?.position && bc.rpm > 0.15 ) {
+
+				const dist = Math.hypot( bc.position.x - rod.bobber.x, bc.position.z - rod.bobber.z );
+				if ( dist < 18 ) boatNoise = Math.max( 0, Math.min( 1, bc.rpm * ( 1 - dist / 18 ) ) );
+
+			}
+			const ev = b.update( dt, {
+				habitat: this.habitat(),
+				hour: this.hour,
+				context: this.fishingContext( rod.bobber ),
+				depth: Math.max( 0.3, seaLevel - groundY ),
+				boatNoise,
+				windSpeed: this.tideSystem?.windSpeed ?? 7,
+			} );
+			rod.dip = b.intent.bobberDip;
+			rod.bobberShiftX = b.intent.bobberShiftX;
+			rod.bobberShiftZ = b.intent.bobberShiftZ;
+			if ( ev.nibble && this.app.audio?.plop ) this.app.audio.plop( rod.bobber );
+			if ( ev.bite && this.app.audio?.fishSplash ) this.app.audio.fishSplash( rod.bobber, 0.35 );
+			if ( ev.escaped ) this.toast( '鱼咬钩后逃走了', 1800 );
+			return;
+
+		}
+
+		// Legacy plain-object fallback (used by isolated unit-test stubs)
 		b.t -= dt;
 		if ( b.phase === 'take' ) b.takeElapsed = ( b.takeElapsed || 0 ) + dt;
 		// bobber motion for the cues
@@ -1196,15 +1439,25 @@ export class Game {
 	strike() {
 
 		const b = this.bite;
-		if ( ! b || b.phase === 'wait' || b.phase === 'nibble' ) {
+		if ( ! b ) return;
+		if ( b.phase !== 'take' ) {
 
-			// too early: a nibbling fish isn't hooked yet; it keeps nibbling (a hint, no penalty)
-			if ( b && b.phase === 'nibble' ) this.toast( '还没到时候 · 等浮漂被拉入水中', 1500 );
+			if ( typeof b.onEarlyStrike === 'function' ) {
+
+				const res = b.onEarlyStrike();
+				if ( res?.message ) this.toast( res.message, 1900 );
+				if ( res?.outcome === 'fled' && this.app.audio?.fishSplash ) this.app.audio.fishSplash( this.rod.bobber, 0.22 );
+				return;
+
+			}
+			// legacy fallback: too early
+			if ( b.phase === 'nibble' ) this.toast( '还没到时候 · 等浮漂被拉入水中', 1500 );
 			return;
 
 		}
 
 		if ( ! this.checkFishingAccess( this.habitat() ) ) return;
+		b.commitFight?.();
 		const g = this.state.stats;
 		const used = this.state.consumeBait?.();
 		const perfect = Number.isFinite( b.takeElapsed ) && b.takeElapsed <= 0.55;

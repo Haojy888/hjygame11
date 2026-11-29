@@ -28,7 +28,31 @@ export class SecretsController {
 		const step = Number.isFinite( dt ) ? Math.min( 0.1, Math.max( 0, dt ) ) : 0;
 		const g = this.game, s = g.state.secrets, c = this.conditions;
 		if ( this._state !== s ) { this._state = s; this.stormAge = 0; this.wasStorm = false; }
-		this.tide = advanceTide( this.tide, g.hour, step ); G.seaLevel.value = this.tide;
+		if ( g.tideSystem ) {
+
+			const ts = g.tideSystem.step( step, {
+				hour: g.hour,
+				day: g.app.settings?.day || 0,
+				windSpeed: G.windSpeed.value,
+				windDir: G.windDir.value,
+				rain: !! g.app.weather?.rain,
+				thunderstorm: !! g.app.weather?.thunderstorm,
+				rainIntensity: g.app.weather?.rainIntensity || 0,
+			} );
+			this.tide = ts.tide;
+			G.seaLevel.value = this.tide;
+			if ( g.app.surface?.amplitude && g.app.surface.amplitude.value > 0 ) {
+
+				g.app.surface.amplitude.value = ts.waveAmpMul;
+
+			}
+
+		} else {
+
+			this.tide = advanceTide( this.tide, g.hour, step );
+			G.seaLevel.value = this.tide;
+
+		}
 		if ( c.storm ) {
 
 			if ( ! this.wasStorm && s.stormCleared ) g.state.secretEvent( 'storm-start' );

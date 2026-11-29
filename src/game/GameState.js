@@ -14,6 +14,7 @@ import { freshLandmarks, normalizeLandmarks, freshLighthouseLog, normalizeLighth
 import { BAITS, BAIT_IDS, MAX_BAIT_STOCK, freshBaits, normalizeBaits, hasBait } from './Baits.js';
 import { BOUNTY_MAP, freshBounties, normalizeBounties, rotatingBounties, matchesBounty } from './Bounties.js';
 import { DRIFT_BOTTLE_MAP, DRIFT_BOTTLE_IDS, DRIFT_BOTTLE_BONUS, freshDriftBottles, normalizeDriftBottles } from './DriftBottles.js';
+import { TIDAL_FORAGE_MAP, freshTidalForage, normalizeTidalForage } from './TideSystem.js';
 
 const SAVE_KEY = 'tidewater.save.v1';
 
@@ -50,6 +51,7 @@ export class GameState {
 		this.baits = freshBaits();
 		this.bounties = freshBounties();
 		this.driftBottles = freshDriftBottles();
+		this.tidalForage = freshTidalForage();
 		this.listeners = new Set();
 
 	}
@@ -705,6 +707,53 @@ export class GameState {
 
 	}
 
+	collectTidalForage( siteId, cycleId = 0, rng = Math.random ) {
+
+		const site = TIDAL_FORAGE_MAP[ siteId ];
+		if ( ! site ) return null;
+		const prev = structuredClone( this.tidalForage );
+		const prevMoney = this.money;
+		const prevBaits = structuredClone( this.baits );
+		const tf = this.tidalForage;
+		if ( tf.lastCycle !== cycleId ) {
+
+			tf.lastCycle = cycleId;
+			tf.collectedInCycle = [];
+
+		}
+		if ( tf.collectedInCycle.includes( siteId ) ) return null;
+		tf.collectedInCycle.push( siteId );
+		tf.total ++;
+		const findName = site.finds[ Math.floor( rng() * site.finds.length ) % site.finds.length ];
+		tf.finds[ findName ] = ( tf.finds[ findName ] || 0 ) + 1;
+		this.money += site.reward;
+		let baitAwarded = null;
+		if ( site.baitId && BAITS[ site.baitId ]?.kind === 'consumable' ) {
+
+			const cur = this.baits.stock[ site.baitId ] | 0;
+			const next = Math.min( MAX_BAIT_STOCK, cur + ( site.baitCount || 1 ) );
+			const added = next - cur;
+			if ( added > 0 ) {
+
+				this.baits.stock[ site.baitId ] = next;
+				baitAwarded = { id: site.baitId, name: BAITS[ site.baitId ].name, count: added };
+
+			}
+
+		}
+		if ( ! this.save() ) {
+
+			this.tidalForage = prev;
+			this.money = prevMoney;
+			this.baits = prevBaits;
+			return null;
+
+		}
+		this.emit();
+		return { site, findName, reward: site.reward, baitAwarded, totalForaged: tf.total };
+
+	}
+
 	// ---- portable JSON save backup / restore
 	exportSaveJSON() {
 
@@ -756,7 +805,7 @@ export class GameState {
 
 	toJSON() {
 
-		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks, lighthouseLog: this.lighthouseLog, baits: this.baits, bounties: this.bounties, driftBottles: this.driftBottles };
+		return { v: 2, money: this.money, inventory: this.inventory, log: this.log, upgrades: this.upgrades, fuel: this.fuel, boatId: this.boatId, boatCustomizations: this.boatCustomizations, nextId: this._nextId, orderIndex: this.orderIndex, orderDelivered: this.orderDelivered, legacyAccess: this.legacyAccess, story: this.story, seaJournal: this.seaJournal, expedition: this.expedition, fieldPhotos: this.fieldPhotos, surveyClaims: this.surveyClaims, voyage: this.voyage, secrets: this.secrets, landmarks: this.landmarks, lighthouseLog: this.lighthouseLog, baits: this.baits, bounties: this.bounties, driftBottles: this.driftBottles, tidalForage: this.tidalForage };
 
 	}
 
@@ -796,6 +845,7 @@ export class GameState {
 		this.baits = normalizeBaits( d.baits );
 		this.bounties = normalizeBounties( d.bounties );
 		this.driftBottles = normalizeDriftBottles( d.driftBottles );
+		this.tidalForage = normalizeTidalForage( d.tidalForage );
 		if ( ! Object.hasOwn( FIELD_SUBJECTS, this.voyage.photo ) || ! this.fieldPhotos[ this.voyage.photo ] ) this.voyage.photo = 'none';
 		for ( const chapter of CHAPTERS ) if ( this.orderIndex >= chapter.end ) this.awardChapter( chapter );
 		this._nextId = Math.max( d.nextId | 0, ...this.inventory.map( ( f ) => f.id + 1 ), 1 );
@@ -855,6 +905,7 @@ export class GameState {
 		this.baits = freshBaits();
 		this.bounties = freshBounties();
 		this.driftBottles = freshDriftBottles();
+		this.tidalForage = freshTidalForage();
 		this.save();
 		this.emit();
 

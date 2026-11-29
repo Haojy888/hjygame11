@@ -141,6 +141,27 @@ const CSS = WORKSHOP_CSS + /* css */`
 .gm-sonar-extra { color: var(--tw-ink-2); font-size: var(--tw-fs-xs); max-width: calc(220 * var(--tw-u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gm-bait-gauge { color: var(--tw-sun); font-size: var(--tw-fs-sm); }
 .gm-bait-gauge b { color: var(--tw-sun); }
+.gm-tide-gauge { font-size: var(--tw-fs-sm); color: var(--tw-ink-2); }
+.gm-tide-gauge b { font-family: var(--tw-mono); color: var(--tw-aqua); }
+.gm-tide-gauge.is-low b { color: #8ef2d6; }
+.gm-tide-gauge.is-high b { color: var(--tw-sun); }
+.gm-helm-warn { color: var(--tw-coral); font-weight: 600; }
+.gm-bark { position: absolute; left: 50%; bottom: calc(max(calc(72 * var(--tw-u)), 13vh) + calc(14 * var(--tw-u))); transform: translateX(-50%) translateY(8px);
+	max-width: min(560px, calc(100vw - 2 * var(--tw-edge))); padding: var(--tw-2) var(--tw-4); border-radius: 999px;
+	font: 500 var(--tw-fs-sm) var(--tw-font); color: var(--tw-ink); line-height: 1.45; text-align: center;
+	opacity: 0; pointer-events: none; transition: opacity 260ms var(--tw-ease), transform 260ms var(--tw-ease); }
+.gm-bark.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+.gm-bark b { color: var(--tw-sun); font-weight: 600; }
+.gm-fish-ai { position: absolute; left: 50%; top: 53%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+	padding: 4px 12px; border-radius: 999px; font: 500 var(--tw-fs-xs) var(--tw-font); color: var(--tw-ink);
+	opacity: 0; pointer-events: none; transition: opacity 180ms var(--tw-ease); }
+.gm-fish-ai.is-on { opacity: 1; }
+.gm-fish-ai.is-nibble { color: var(--tw-sun); }
+.gm-fish-ai.is-flee { color: var(--tw-coral); }
+.gm-fish-ai-bar { width: calc(54 * var(--tw-u)); height: calc(4 * var(--tw-u)); border-radius: 99px; background: var(--tw-fill-2); overflow: hidden; }
+.gm-fish-ai-bar > span { display: block; height: 100%; width: 0; background: var(--tw-aqua); transition: width 120ms linear; }
+.gm-fish-ai.is-nibble .gm-fish-ai-bar > span { background: var(--tw-sun); }
+.gm-fish-ai.is-flee .gm-fish-ai-bar > span { background: var(--tw-coral); }
 .gm-panel.gm-inv-panel { width: calc(560 * var(--tw-u)); }
 .gm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--tw-3); padding-bottom: var(--tw-2); border-bottom: 1px solid var(--tw-line); flex-shrink: 0; }
 .gm-tab { display: inline-flex; align-items: center; gap: 5px; font: 600 var(--tw-fs-xs) var(--tw-font); color: var(--tw-ink-2); background: var(--tw-fill);
@@ -359,7 +380,10 @@ export class GameHUD {
 		style.textContent = CSS;
 		document.head.append( style );
 
-		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-streak"><span>连钓</span><b class="gm-streak-val">×2</b></span><span class="gm-gauge gm-bait-gauge"><span>鱼饵</span><b class="gm-bait-name">通用虾饵</b><span class="gm-bait-count">无限</span></span><span class="gm-gauge gm-helm"><span>航海</span><b class="gm-helm-spd">0.0 kn</b><span class="gm-helm-hdg">北 0°</span><span class="gm-helm-tag"></span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span><span class="gm-sonar-extra"></span></span>` );
+		this.purse = h( 'div', 'gm-purse tw-glass', `<span class="gm-money">$0</span><span class="gm-cooler"><span class="gm-cooler-label">保温箱</span><span class="gm-cooler-bar"><span></span></span><span class="gm-cooler-kg">0 / 30 kg</span></span><span class="gm-gauge gm-tide-gauge"><span>潮汐</span><b class="gm-tide-val">0.00m</b><span class="gm-tide-tag">平潮</span></span><span class="gm-gauge gm-streak"><span>连钓</span><b class="gm-streak-val">×2</b></span><span class="gm-gauge gm-bait-gauge"><span>鱼饵</span><b class="gm-bait-name">通用虾饵</b><span class="gm-bait-count">无限</span></span><span class="gm-gauge gm-helm"><span>航海</span><b class="gm-helm-spd">0.0 kn</b><span class="gm-helm-hdg">北 0°</span><span class="gm-helm-tag"></span><span class="gm-helm-warn"></span></span><span class="gm-gauge gm-fuel"><span>燃油</span><span class="gm-cooler-bar gm-fuel-bar"><span></span></span><b class="gm-fuel-l">40 L</b></span><span class="gm-gauge gm-sonar"><span>探鱼器</span><b class="gm-sonar-d">0 m</b><span class="gm-sonar-dots"></span><span class="gm-sonar-extra"></span></span>` );
+		this.tideEl = this.purse.querySelector( '.gm-tide-gauge' );
+		this.tideVal = this.purse.querySelector( '.gm-tide-val' );
+		this.tideTag = this.purse.querySelector( '.gm-tide-tag' );
 		this.fuelEl = this.purse.querySelector( '.gm-fuel' );
 		this.fuelBar = this.purse.querySelector( '.gm-fuel-bar > span' );
 		this.fuelL = this.purse.querySelector( '.gm-fuel-l' );
@@ -371,6 +395,7 @@ export class GameHUD {
 		this.helmSpd = this.purse.querySelector( '.gm-helm-spd' );
 		this.helmHdg = this.purse.querySelector( '.gm-helm-hdg' );
 		this.helmTag = this.purse.querySelector( '.gm-helm-tag' );
+		this.helmWarn = this.purse.querySelector( '.gm-helm-warn' );
 		this.streakEl = this.purse.querySelector( '.gm-streak' );
 		this.streakVal = this.purse.querySelector( '.gm-streak-val' );
 		this.baitEl = this.purse.querySelector( '.gm-bait-gauge' );
@@ -393,6 +418,11 @@ export class GameHUD {
 		this.fStam = this.fight.querySelector( '.gm-stamina-bar > span' );
 
 		this.bite = h( 'div', 'gm-bite', '!' );
+		this.fishAiEl = h( 'div', 'gm-fish-ai tw-glass', '<span class="gm-fish-ai-label"></span><span class="gm-fish-ai-bar"><span></span></span>' );
+		this.fishAiLabel = this.fishAiEl.querySelector( '.gm-fish-ai-label' );
+		this.fishAiBar = this.fishAiEl.querySelector( '.gm-fish-ai-bar > span' );
+		this.barkEl = h( 'div', 'gm-bark tw-glass' );
+		this._barkTimer = null;
 		this.cast = h( 'div', 'gm-cast', '<span></span>' );
 		this.castBar = this.cast.firstChild;
 		this.dot = h( 'div', 'gm-dot' );
@@ -414,7 +444,7 @@ export class GameHUD {
 		this.spyglassReadout = this.spyglass.querySelector( '.gm-spyglass-readout' );
 		this.spyglassTarget = this.spyglass.querySelector( '.gm-spyglass-target' );
 		const hud = ui.hud || ui.root;
-		hud.append( this.catchScrim, this.spyglass, this.purse, this.fight, this.bite, this.cast, this.dot, this.rescue, this.catchCard );
+		hud.append( this.catchScrim, this.spyglass, this.purse, this.fight, this.bite, this.fishAiEl, this.barkEl, this.cast, this.dot, this.rescue, this.catchCard );
 		this.orderCard = h( 'div', 'gm-order tw-glass' );
 		( hud.querySelector( '.tw-tl' ) || hud ).append( this.orderCard );
 
@@ -439,6 +469,21 @@ export class GameHUD {
 	toast( text, ms ) {
 
 		this.ui.toast( text, ms );
+
+	}
+
+	showBark( speaker, line, ms = 4200 ) {
+
+		if ( ! this.barkEl || ! line ) return;
+		if ( this._barkTimer ) clearTimeout( this._barkTimer );
+		this.barkEl.innerHTML = speaker ? `<b>${ speaker }</b>：“${ line }”` : line;
+		this.barkEl.classList.add( 'is-on' );
+		this._barkTimer = setTimeout( () => {
+
+			this.barkEl?.classList?.remove( 'is-on' );
+			this._barkTimer = null;
+
+		}, ms );
 
 	}
 
@@ -757,7 +802,7 @@ export class GameHUD {
 	}
 
 	// per frame
-	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, bait = null, helm = null, streak = 0, rescue = null } ) {
+	update( { fight, casting, power, bite, aiming, fuel = null, sonar = null, bait = null, helm = null, tide = null, fishAI = null, streak = 0, rescue = null } ) {
 
 		if ( this.catchOpen ) this.catchCard.classList.toggle( 'is-loading', !! this.portrait?.loading );
 		if ( this.invOpen && this.game.secrets ) {
@@ -784,6 +829,23 @@ export class GameHUD {
 
 		}
 
+		if ( this.tideEl ) {
+
+			this.tideEl.classList.toggle( 'is-on', !! tide );
+			if ( tide ) {
+
+				const sign = tide.tide >= 0 ? '+' : '';
+				const arrow = tide.trend === 'rising' ? '↑' : tide.trend === 'falling' ? '↓' : '·';
+				const val = `${ sign }${ tide.tide.toFixed( 2 ) }m`;
+				if ( this.tideVal && this.tideVal.textContent !== val ) this.tideVal.textContent = val;
+				const tag = `${ arrow }${ tide.phaseLabel }${ tide.exposedFlats ? '·可赶海' : '' }`;
+				if ( this.tideTag && this.tideTag.textContent !== tag ) this.tideTag.textContent = tag;
+				this.tideEl.classList.toggle( 'is-low', !! tide.exposedFlats );
+				this.tideEl.classList.toggle( 'is-high', tide.phase === 'high' );
+
+			}
+
+		}
 		if ( this.streakEl ) {
 
 			const on = streak >= 2;
@@ -809,6 +871,14 @@ export class GameHUD {
 				if ( this.helmHdg && this.helmHdg.textContent !== hdg ) this.helmHdg.textContent = hdg;
 				const tag = helm.cruise ? '· 巡航' : helm.anchored ? '· 锚泊' : '';
 				if ( this.helmTag && this.helmTag.textContent !== tag ) this.helmTag.textContent = tag;
+				if ( this.helmWarn ) {
+
+					const c = helm.clearance;
+					const warn = c?.status === 'grounding' ? `· 浅礁搁浅 ${ c.waterDepth.toFixed( 1 ) }m!`
+						: c?.status === 'shallow' ? `· 浅滩注意 ${ c.waterDepth.toFixed( 1 ) }m` : '';
+					if ( this.helmWarn.textContent !== warn ) this.helmWarn.textContent = warn;
+
+				}
 
 			}
 
@@ -878,6 +948,20 @@ export class GameHUD {
 		}
 
 		this.bite.classList.toggle( 'is-on', !! bite );
+		if ( this.fishAiEl ) {
+
+			const showAI = !! fishAI && ! bite && ! fight && [ 'curious', 'inspect', 'nibble', 'flee' ].includes( fishAI.state );
+			this.fishAiEl.classList.toggle( 'is-on', showAI );
+			this.fishAiEl.classList.toggle( 'is-nibble', fishAI?.state === 'nibble' );
+			this.fishAiEl.classList.toggle( 'is-flee', fishAI?.state === 'flee' );
+			if ( showAI ) {
+
+				if ( this.fishAiLabel && this.fishAiLabel.textContent !== fishAI.label ) this.fishAiLabel.textContent = fishAI.label;
+				if ( this.fishAiBar ) this.fishAiBar.style.width = `${ Math.round( Math.max( 0, Math.min( 1, fishAI.state === 'flee' ? 1 : fishAI.awareness || 0 ) ) * 100 ) }%`;
+
+			}
+
+		}
 		this.cast.classList.toggle( 'is-on', !! casting );
 		if ( casting ) this.castBar.style.width = `${ power * 100 }%`;
 		this.dot.classList.toggle( 'is-on', !! aiming && ! this.invOpen && ! this.standOpen );
@@ -1080,10 +1164,15 @@ export class GameHUD {
 
 		const ctx = this.game.fishingContext?.() || { tide: 0, rain: false, thunderstorm: false, bait: this.game.state.equippedBait || 'standard' };
 		const cond = fishingConditions( { ...ctx, hour: this.game.hour ?? 12 } );
-		const tideText = cond.tideState === 'high' ? '高潮（大鱼活跃）' : cond.tideState === 'low' ? '低潮（底栖觅食）' : '平潮';
+		const ts = this.game.tideSystem?.state;
+		const tideText = ts
+			? `${ ts.tide >= 0 ? '+' : '' }${ ts.tide.toFixed( 2 ) }m（${ ts.phaseLabel }·${ ts.springLabel } · 下次${ ts.nextExtreme.label } ${ ts.nextExtreme.clock }）`
+			: `${ ( ctx.tide ?? 0 ).toFixed( 2 ) }m（${ cond.tideState === 'high' ? '高潮（大鱼活跃）' : cond.tideState === 'low' ? '低潮（底栖觅食）' : '平潮' }）`;
 		const weatherText = cond.weatherState === 'storm' ? '雷暴' : cond.weatherState === 'rain' ? '降雨' : '晴朗';
+		const forageCount = this.game.state?.tidalForage?.total || 0;
+		const forageText = forageCount > 0 ? ` · 赶海 ${ forageCount } 次` : '';
 		const tags = cond.tags.map( ( t ) => `<span class="gm-cond-tag">${ t }</span>` ).join( '' );
-		return `<div class="gm-cond-strip"><span>海况鱼情：潮汐 ${ ( ctx.tide ?? 0 ).toFixed( 2 ) }m（${ tideText }）· 天气 ${ weatherText }</span>${ tags }</div>`;
+		return `<div class="gm-cond-strip"><span>海况鱼情：潮汐 ${ tideText } · 天气 ${ weatherText }${ forageText }</span>${ tags }</div>`;
 
 	}
 
@@ -1377,14 +1466,14 @@ export class GameHUD {
 		} ).join( '' );
 		const dlg = v.getDialogue?.( {
 			hour: this.game.hour,
-			rain: this.game.app?.weather?.rainAmount || 0,
+			rain: this.game.app?.weather?.rainIntensity ?? this.game.app?.weather?.rainAmount ?? 0,
 			thunderstorm: !! this.game.app?.weather?.thunderstorm,
 			hasCatch: s.inventory.length > 0,
 			hasLegendary: s.inventory.some( ( f ) => FISH[ f.species ]?.legendary ),
-			seed: Math.floor( ( this.game.hour || 12 ) * 2 ) + s.inventory.length,
+			walking: !! v.walking,
 		} );
 		const subtitle = dlg?.line || ( s.inventory.length ? v.greeting || '让我看看你钓到了什么。' : v.idle || '钓到鱼再来吧。' );
-		const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.activity }</div>` : '';
+		const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.placeLabel || '鱼摊' } · ${ dlg.activity }</div>` : '';
 		this.stand.innerHTML = `
 			<h2>${ v.name }</h2>
 			<p class="gm-sub">${ subtitle }</p>
@@ -1440,13 +1529,13 @@ GameHUD.prototype.renderShop = function () {
 	const baitShop = `<details class="gm-journey gm-bait-shop"><summary>鱼饵与拟饵专柜 · 当前：${ BAITS[ s.equippedBait || 'standard' ].name }</summary><p class="gm-sub">针对不同鱼种与时段选用专用鱼饵或路亚拟饵；持竿时按 Q 可快速切换。</p>${ baitRows }</details>`;
 	const dlg = v.getDialogue?.( {
 		hour: this.game.hour,
-		rain: this.game.app?.weather?.rainAmount || 0,
+		rain: this.game.app?.weather?.rainIntensity ?? this.game.app?.weather?.rainAmount ?? 0,
 		thunderstorm: !! this.game.app?.weather?.thunderstorm,
 		fuelLow: s.fuelL < s.stats.fuelL * 0.2,
-		seed: Math.floor( ( this.game.hour || 12 ) * 2 ) + s.orderIndex,
+		walking: !! v.walking,
 	} );
 	const subtitle = dlg?.line || v.greeting;
-	const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.activity }</div>` : '';
+	const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.placeLabel || '船具店' } · ${ dlg.activity }</div>` : '';
 	this.stand.innerHTML = `
 		<h2>${ v.name }</h2>
 		<p class="gm-sub">${ subtitle } · 你有 $${ s.money.toLocaleString() }</p>

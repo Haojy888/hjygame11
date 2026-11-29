@@ -1428,6 +1428,12 @@ export class Reef {
 
 	}
 
+	setBaitLure( lure ) {
+
+		this.fish?.setBaitLure?.( lure );
+
+	}
+
 	get stats() {
 
 		const b = this.batches;

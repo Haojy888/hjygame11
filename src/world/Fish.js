@@ -168,6 +168,7 @@ export class FishSchools {
 		this.rng = mulberry32( seed );
 		this.time = 0;
 		this.spray = null; // set by the owner (Spray.js): splashes of leaping mullet
+		this.baitLure = null; // optional { x, y, z, state, orbitAngle, orbitRadius } from FishAI
 		this.group = new THREE.Group();
 		this.group.name = 'Fish';
 		parent.add( this.group );
@@ -632,6 +633,14 @@ export class FishSchools {
 
 	// ------------------------------------------------------------------ simulation
 
+	// Optional lure attraction from the active FishAI: nearby bay/pier/reef fish visibly
+	// investigate the floating bobber during curious/inspect/nibble and scatter on flee.
+	setBaitLure( lure ) {
+
+		this.baitLure = lure || null;
+
+	}
+
 	// player: the camera position. Fish flee from it underwater, and from the legs of someone
 	// wading in the shallows.
 	update( dt, player ) {
@@ -937,6 +946,42 @@ export class FishSchools {
 
 			}
 
+			// Visual FishAI bait investigation: lead 1-2 nearby fish in a school visibly turn
+			// toward the floating bobber during curious/inspect/nibble/bite, and dart away on flee.
+			const lure = this.baitLure;
+			let lurePanic = false;
+			if ( lure && a < 2 && sp.mode !== 'glide' && sp.mode !== 'turtle' && sp.mode !== 'fry' && sp.mode !== 'cruise' ) {
+
+				const ldx = lure.x - x, ldz = lure.z - z;
+				const ld2 = ldx * ldx + ldz * ldz;
+				if ( ld2 < 196 ) {
+
+					const floorL = Math.max( this.terrain.heightAt( lure.x, lure.z ), this.floorAt( lure.x, lure.z ) );
+					const lureY = Math.max( floorL + 0.28, Math.min( lure.y - 0.35, sp.ceiling ) );
+					if ( lure.state === 'flee' && ld2 < 36 ) {
+
+						const ld = Math.sqrt( ld2 ) + 1e-4;
+						tx = x - ( ldx / ld ) * 6;
+						tz = z - ( ldz / ld ) * 6;
+						ty = lureY - 0.3;
+						want = sp.burst * L;
+						lurePanic = true;
+
+					} else if ( lure.state === 'curious' || lure.state === 'inspect' || lure.state === 'nibble' || lure.state === 'bite' ) {
+
+						const r = lure.state === 'nibble' || lure.state === 'bite' ? 0.22 : Math.max( 0.55, Math.min( 2.2, lure.orbitRadius || 1.1 ) );
+						const ang = ( lure.orbitAngle || t ) + a * 2.1;
+						tx = lure.x + Math.cos( ang ) * r;
+						tz = lure.z + Math.sin( ang ) * r;
+						ty = lureY - a * 0.15;
+						want = cruise * ( lure.state === 'bite' ? 1.8 : lure.state === 'nibble' ? 1.45 : 1.15 );
+
+					}
+
+				}
+
+			}
+
 			let dx = tx - x, dy = ty - y, dz = tz - z;
 			let dl = Math.sqrt( dx * dx + dy * dy + dz * dz ) + 1e-6;
 			const arrive = Math.min( 1, dl / Math.max( 0.3, L * 4 ) );
@@ -945,7 +990,7 @@ export class FishSchools {
 			az += ( dz / dl * want * arrive - vz ) * sp.wGoal;
 
 			// flee from the diver (horizontally for fish near the surface)
-			let panic = Math.max( 0, this.panic[ i ] - dt * 0.5 );
+			let panic = lurePanic ? 1 : Math.max( 0, this.panic[ i ] - dt * 0.5 );
 			if ( near ) {
 
 				dx = x - px;
