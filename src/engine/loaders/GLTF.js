@@ -23,15 +23,32 @@ const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const ARRAYS = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const NORM = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 
+const _glbFetchCache = new Map();
+
 export async function loadGLB( url ) {
 
 	let buffer;
 	if ( globalThis.__assetFile ) buffer = await globalThis.__assetFile( url );
 	else {
 
-		const res = await fetch( url );
-		if ( ! res.ok ) throw new Error( 'GLB: ' + url + ' ' + res.status );
-		buffer = await res.arrayBuffer();
+		let pending = _glbFetchCache.get( url );
+		if ( ! pending ) {
+
+			pending = fetch( url ).then( ( res ) => {
+
+				if ( ! res.ok ) throw new Error( 'GLB: ' + url + ' ' + res.status );
+				return res.arrayBuffer();
+
+			} ).catch( ( err ) => {
+
+				_glbFetchCache.delete( url );
+				throw err;
+
+			} );
+			_glbFetchCache.set( url, pending );
+
+		}
+		buffer = await pending;
 
 	}
 

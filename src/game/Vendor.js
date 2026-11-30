@@ -194,7 +194,42 @@ export class Vendor {
 		this._headVec = new Vector3();
 		this.talking = false;
 		this._near = false;
-		if ( character ) this.loadCharacter( character.url, character ).catch( ( e ) => console.warn( 'Vendor: character failed to load', e ) );
+		if ( character ) {
+
+			// Hide blocky procedural stand-in while real Rocketbox GLB loads; reveal only if all retries fail.
+			this.figure.visible = false;
+			this.ready = this._loadCharacterWithRetry( character.url, character );
+
+		}
+
+	}
+
+	async _loadCharacterWithRetry( url, opts, maxAttempts = 3 ) {
+
+		for ( let attempt = 1; attempt <= maxAttempts; attempt ++ ) {
+
+			try {
+
+				await this.loadCharacter( url, opts );
+				return true;
+
+			} catch ( e ) {
+
+				if ( attempt < maxAttempts ) {
+
+					await new Promise( ( r ) => setTimeout( r, attempt === 1 ? 1200 : 3000 ) );
+
+				} else {
+
+					console.warn( 'Vendor: character failed to load after retries', e );
+					if ( this.figure ) this.figure.visible = true;
+					return false;
+
+				}
+
+			}
+
+		}
 
 	}
 
@@ -312,7 +347,13 @@ export class Vendor {
 			return new Vector3( wx, wy, wz );
 
 		}
-		if ( node ) return new Vector3( node.x, this._groundY( node.x, node.z ), node.z );
+		if ( node ) {
+
+			const [ ox, oz ] = routine?.standOffset || [ 0, 0 ];
+			const wx = node.x + ox, wz = node.z + oz;
+			return new Vector3( wx, this._groundY( wx, wz ), wz );
+
+		}
 		return this.homePosition ? this.homePosition.clone() : this.position.clone();
 
 	}

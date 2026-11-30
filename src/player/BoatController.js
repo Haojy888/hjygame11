@@ -141,6 +141,7 @@ export class BoatController {
 		this.thrust = 0;
 		this.slam = 0;
 		this.onSlam = null;
+		this._contactSlamCd = 0;
 		this._acc = 0;
 		this._age = 0; // s since the latest read-back was issued
 
@@ -503,6 +504,7 @@ export class BoatController {
 
 		// origin = com - R * comLocal
 		this.position.copy( comW ).sub( _v.copy( this.com ).applyQuaternion( this.quaternion ) );
+		this._resolveHullContacts( h );
 
 	}
 
@@ -603,6 +605,99 @@ export class BoatController {
 
 	}
 
+	_getHullOutline() {
+
+		return this.outline || ( this.outline = [
+			// Bow stem + flared bow shoulders
+			new THREE.Vector3( 0, 0.3, 4.1 ),
+			new THREE.Vector3( 0.72, 0.3, 3.1 ), new THREE.Vector3( - 0.72, 0.3, 3.1 ),
+			// Dense perimeter flanks (<= 1.5 m spacing so buoys & boat bows cannot slip between probes)
+			new THREE.Vector3( 1.22, 0.3, 2.0 ), new THREE.Vector3( - 1.22, 0.3, 2.0 ),
+			new THREE.Vector3( 1.38, 0.3, 0.5 ), new THREE.Vector3( - 1.38, 0.3, 0.5 ),
+			new THREE.Vector3( 1.40, 0.3, - 1.0 ), new THREE.Vector3( - 1.40, 0.3, - 1.0 ),
+			new THREE.Vector3( 1.34, 0.3, - 2.4 ), new THREE.Vector3( - 1.34, 0.3, - 2.4 ),
+			new THREE.Vector3( 1.20, 0.3, - 3.8 ), new THREE.Vector3( - 1.20, 0.3, - 3.8 ),
+			// Transom center + interior keel spine
+			new THREE.Vector3( 0, 0.3, - 3.8 ),
+			new THREE.Vector3( 0, 0.3, 1.8 ),
+			new THREE.Vector3( 0, 0.3, - 0.6 ),
+			new THREE.Vector3( 0, 0.3, - 2.3 ),
+		].map( ( p ) => p.multiply( this.designScale ) ) );
+
+	}
+
+	_resolveHullContacts( h ) {
+
+		if ( ! this.colliders ) return;
+		const outline = this._getHullOutline();
+		const pw = _c1, tmp = _c5;
+		if ( this._contactSlamCd > 0 ) this._contactSlamCd = Math.max( 0, this._contactSlamCd - h );
+		let bestImpact = 0;
+		for ( let iter = 0; iter < 3; iter ++ ) {
+
+			let maxPen2 = 0, pushX = 0, pushZ = 0, hitX = 0, hitZ = 0;
+			for ( const lp of outline ) {
+
+				this.toWorld( lp, pw );
+				tmp.copy( pw );
+				tmp.y -= 0.9;
+				if ( this.colliders.resolveCapsule( tmp, 0.25, 1.6, 0 ) ) {
+
+					const dx = tmp.x - pw.x, dz = tmp.z - pw.z;
+					const pen2 = dx * dx + dz * dz;
+					if ( pen2 > maxPen2 ) {
+
+						maxPen2 = pen2;
+						pushX = dx;
+						pushZ = dz;
+						hitX = pw.x;
+						hitZ = pw.z;
+
+					}
+
+				}
+
+			}
+			if ( maxPen2 < 1e-10 ) break;
+			const pen = Math.sqrt( maxPen2 );
+			const nx = pushX / pen, nz = pushZ / pen;
+			const move = Math.min( pen, 0.75 );
+			this.position.x += nx * move;
+			this.position.z += nz * move;
+
+			const comW = this.toWorld( this.com, _com );
+			const rx = hitX - comW.x, rz = hitZ - comW.z;
+			const vpx = this.velocity.x + this.angular.y * rz;
+			const vpz = this.velocity.z - this.angular.y * rx;
+			const vn = vpx * nx + vpz * nz;
+			if ( vn < 0 ) {
+
+				const impact = - vn;
+				if ( impact > bestImpact ) bestImpact = impact;
+				const j = 1.2 * impact; // cancel inward velocity + modest 0.20 hull bounce
+				this.velocity.x += nx * j;
+				this.velocity.z += nz * j;
+				const tx = - nz, tz = nx;
+				const vt = this.velocity.x * tx + this.velocity.z * tz;
+				this.velocity.x -= tx * vt * 0.04;
+				this.velocity.z -= tz * vt * 0.04;
+				const torqueY = ( rz * nx - rx * nz ) * j * 0.09;
+				this.angular.y = clamp( this.angular.y + clamp( torqueY, - 0.35, 0.35 ), - 1.2, 1.2 );
+
+			}
+
+		}
+		if ( bestImpact > 1.4 && this._contactSlamCd <= 0 ) {
+
+			this._contactSlamCd = 0.35;
+			const strength = clamp( ( bestImpact - 1.0 ) / 6.0, 0.15, 1.0 );
+			this.slam = Math.max( this.slam, strength );
+			if ( this.onSlam ) this.onSlam( strength );
+
+		}
+
+	}
+
 	contacts( F, T, comW ) {
 
 		const pts = this.contactPoints || ( this.contactPoints = [
@@ -628,13 +723,10 @@ export class BoatController {
 
 		}
 
-		// pier piles: keep the hull outline out of vertical cylinders / solid boxes near the waterline
+		// pier piles, buoys & vessels: smooth elastic fend-off near the waterline (hard separation follows integration)
 		if ( this.colliders ) {
 
-			const outline = this.outline || ( this.outline = [
-				new THREE.Vector3( 0, 0.3, 4.1 ), new THREE.Vector3( 1.2, 0.3, 2.0 ), new THREE.Vector3( - 1.2, 0.3, 2.0 ),
-				new THREE.Vector3( 1.4, 0.3, - 1.0 ), new THREE.Vector3( - 1.4, 0.3, - 1.0 ), new THREE.Vector3( 1.2, 0.3, - 3.8 ), new THREE.Vector3( - 1.2, 0.3, - 3.8 ),
-			].map( ( p ) => p.multiply( this.designScale ) ) );
+			const outline = this._getHullOutline();
 			const tmp = _c5;
 			for ( const lp of outline ) {
 
@@ -644,7 +736,7 @@ export class BoatController {
 				if ( this.colliders.resolveCapsule( tmp, 0.25, 1.6, 0 ) ) {
 
 					vp.copy( this.angular ).cross( r.copy( pw ).sub( comW ) ).add( this.velocity );
-					f.set( ( tmp.x - pw.x ) * 260000 - vp.x * 8000, 0, ( tmp.z - pw.z ) * 260000 - vp.z * 8000 ).multiplyScalar( this.forceScale );
+					f.set( ( tmp.x - pw.x ) * 180000 - vp.x * 6500, 0, ( tmp.z - pw.z ) * 180000 - vp.z * 6500 ).multiplyScalar( this.forceScale );
 					F.add( f );
 					T.add( r.copy( pw ).sub( comW ).cross( f ) );
 

@@ -1029,7 +1029,19 @@ export class Player {
 				Math.sin( this.camOrbitPitch ),
 				Math.cos( this.camOrbitYaw ) * Math.cos( this.camOrbitPitch )
 			).multiplyScalar( this.camOrbitDist ).add( this.camTarget );
-			this.camPos.y = Math.max( this.camPos.y, this.waterH + 0.7 );
+			// Pull the chase camera in before it pierces solid geometry (pier, hull,
+			// island cliffs) rather than clipping through; keep a small near-plane margin.
+			const toCam = _v.copy( this.camPos ).sub( this.camTarget );
+			const camLen = toCam.length();
+			if ( camLen > 1e-4 ) {
+
+				toCam.divideScalar( camLen );
+				const hit = this.colliders.raycast( this.camTarget, toCam, camLen );
+				// hit ~ 0 means the target itself is embedded; keep the orbit instead of collapsing.
+				if ( hit > 0.3 && hit < camLen ) this.camPos.copy( this.camTarget ).addScaledVector( toCam, hit - 0.3 );
+
+			}
+			this.camPos.y = Math.max( this.camPos.y, this.waterH + 0.7, this.terrain.heightAt( this.camPos.x, this.camPos.z ) + 0.4 );
 			this.camera.position.copy( this.camPos );
 			this.camera.lookAt( this.camTarget );
 

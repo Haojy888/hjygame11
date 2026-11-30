@@ -63,17 +63,18 @@ export class Game {
 		this.display = new CatchDisplay( { scene: app.scene, stall: this.stand.iceFish() } );
 		this.landing = null; // { species, kg } while the caught fish swings in view
 		this.chandlery = new Chandlery( { scene: app.scene, terrain: app.terrainData, colliders: app.colliders, material: this.stand.material } );
-		const ottoY = Math.max( app.terrainData?.heightAt?.( 55, - 60 ) ?? 2.3, app.colliders?.groundHeightAt?.( 55, - 60, 6 ) ?? 2.3 );
+		const ottoX = 51.6, ottoZ = - 64.8;
+		const ottoY = Math.max( app.terrainData?.heightAt?.( ottoX, ottoZ ) ?? 1.59, app.colliders?.groundHeightAt?.( ottoX, ottoZ, 6 ) ?? - Infinity );
 		this.harborElder = new Vendor( {
 			id: 'otto',
 			name: '奥托 · 老船工',
 			kind: 'elder',
-			position: new Vector3( 55, ottoY, - 60 ),
-			yaw: 0.15,
+			position: new Vector3( ottoX, ottoY, ottoZ ),
+			yaw: 0.72,
 			radius: 3.1,
 			greeting: '要出海啦？随时可以来问我潮汐时刻、礁盘赶海和海湾秘闻！',
 			material: this.stand.material,
-			stall: { x: 55, y: ottoY, z: - 60, yaw: 0.15, terrain: app.terrainData, colliders: app.colliders },
+			stall: { x: ottoX, y: ottoY, z: ottoZ, yaw: 0.72, terrain: app.terrainData, colliders: app.colliders },
 			character: {
 				url: ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/characters/joe.glb',
 				idle: 'idle_look_around_01',

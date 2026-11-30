@@ -325,11 +325,11 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		// humpback cruising the deep water around the island: in interactive play it streams in the
 		// background after entering the world (saving ~20 MB from the initial boot screen); ?bench /
 		// ?fullPrecompile waits for it upfront so automated shots remain deterministic.
-		this.whale = new Whale( { scene, terrain: this.terrainData, query: this.query, spray: this.spray } );
+		this.whale = new Whale( { scene, terrain: this.terrainData, query: this.query, spray: this.spray, colliders: this.colliders } );
 		// WebGPU Compute Shader 2,048-fish Sardine Storm baitball + plunging seabirds in open bay
 		this.sardineStorm = new SardineStorm( { scene, terrain: this.terrainData, spray: this.spray, whaleWater: this.whale.water } );
 		// Autonomous AI maritime fishing vessels cruising harbor & offshore lanes
-		this.harborTraffic = new HarborTraffic( { scene, spray: this.spray, whaleWater: this.whale.water } );
+		this.harborTraffic = new HarborTraffic( { scene, spray: this.spray, whaleWater: this.whale.water, colliders: this.colliders } );
 		const fullBoot = qs.has( 'bench' ) || qs.has( 'fullPrecompile' );
 		const whaleReady = fullBoot ? this.loadWhale() : null;
 

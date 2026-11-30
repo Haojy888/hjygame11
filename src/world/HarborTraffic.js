@@ -34,7 +34,7 @@ export const AI_VESSEL_ROUTES = [
 		cabinColor: 0xf4f2eb,
 		gantry: false,
 		waypoints: [
-			[ 70, 90 ], [ 66, 166 ], [ 52, 206 ], [ 34, 186 ], [ 42, 126 ], [ 50, 88 ],
+			[ 70, 90 ], [ 62, 166 ], [ 50, 206 ], [ 34, 186 ], [ 42, 126 ], [ 50, 88 ],
 		],
 	},
 	{
@@ -241,12 +241,13 @@ function buildBuoyFallbackGeometry() {
 
 export class HarborTraffic {
 
-	constructor( { scene, spray = null, whaleWater = null, audio = null, onToast = null } = {} ) {
+	constructor( { scene, spray = null, whaleWater = null, audio = null, onToast = null, colliders = null } = {} ) {
 
 		this.spray = spray;
 		this.whaleWater = whaleWater;
 		this.audio = audio;
 		this.onToast = onToast;
+		this.colliders = colliders;
 		this.group = new Group();
 		this.group.name = 'HarborTraffic';
 		this.t = 0;
@@ -296,6 +297,23 @@ export class HarborTraffic {
 			root.position.copy( pos );
 			root.rotation.y = yaw;
 
+			// Dynamic oriented box collider synced every frame so player boats and swimmers collide solidly
+			const s = spec.scale;
+			const colliderHalf = spec.cc0Model
+				? new Vector3( 2.55, 3.2, 7.9 )
+				: new Vector3( 1.38 * s, 2.2 * s, 3.60 * s );
+			const colliderZOff = spec.cc0Model ? 0.35 : 0.50 * s;
+			const colliderYOff = spec.cc0Model ? 0.8 : 0.45 * s;
+			const fx0 = Math.sin( yaw ), fz0 = Math.cos( yaw );
+			const collider = this.colliders
+				? this.colliders.addBox(
+					new Vector3( pos.x + fx0 * colliderZOff, pos.y + colliderYOff, pos.z + fz0 * colliderZOff ),
+					colliderHalf,
+					yaw,
+					{ tag: 'aiVessel', occludes: false }
+				)
+				: null;
+
 			return {
 				spec,
 				root,
@@ -310,6 +328,10 @@ export class HarborTraffic {
 				wakeTimer: idx * 0.35,
 				rippleTimer: idx * 0.25,
 				phase: idx * 2.1,
+				collider,
+				colliderHalf,
+				colliderZOff,
+				colliderYOff,
 			};
 
 		} );
@@ -325,7 +347,10 @@ export class HarborTraffic {
 			fallbackMesh.castShadow = true;
 			root.add( fallbackMesh );
 			this.group.add( root );
-			return { spec, root, fallbackMesh, rippleTimer: spec.phase * 0.4 };
+			const collider = this.colliders
+				? this.colliders.addCylinder( spec.x, spec.z, 0.85, - 2.0, 3.2, { tag: 'channelBuoy', occludes: false } )
+				: null;
+			return { spec, root, fallbackMesh, collider, rippleTimer: spec.phase * 0.4 };
 
 		} );
 
@@ -499,10 +524,27 @@ export class HarborTraffic {
 				return pd;
 
 			};
+			let emergencyBrake = false;
 			if ( playerBoatPos ) {
 
 				const avoidRange = v.spec.cc0Model ? 48 : 34;
 				const pd = applyAvoid( playerBoatPos.x, playerBoatPos.z, avoidRange );
+				// Close-quarters braking so an AI vessel never plows through a moored/anchored player boat
+				const fx0 = Math.sin( v.yaw ), fz0 = Math.cos( v.yaw );
+				const relX = playerBoatPos.x - ( v.position.x + fx0 * v.colliderZOff );
+				const relZ = playerBoatPos.z - ( v.position.z + fz0 * v.colliderZOff );
+				const fwdDot = relX * fx0 + relZ * fz0;
+				const sideDot = Math.abs( relX * fz0 - relZ * fx0 );
+				const safeFwd = v.colliderHalf.z + 5.8;
+				const safeSide = v.colliderHalf.x + 3.4;
+				if ( fwdDot > - 2.0 && fwdDot < safeFwd + 6.0 && sideDot < safeSide + 2.8 ) {
+
+					v.avoiding = true;
+					const closeT = Math.max( 0, Math.min( 1, ( fwdDot - safeFwd ) / 6.0 ) );
+					targetSpeed = Math.min( targetSpeed, v.spec.speed * closeT * 0.35 );
+					if ( closeT < 0.35 ) emergencyBrake = true;
+
+				}
 				// Friendly passing horn salute when sailing near the player
 				if ( pd < 44 && pd > 16 && v.saluteCooldown <= 0 ) {
 
@@ -524,13 +566,42 @@ export class HarborTraffic {
 			let dyaw = desiredYaw - v.yaw;
 			while ( dyaw > Math.PI ) dyaw -= Math.PI * 2;
 			while ( dyaw < - Math.PI ) dyaw += Math.PI * 2;
-			const maxTurn = 0.52 * step;
+			const maxTurn = ( emergencyBrake ? 0.95 : 0.52 ) * step;
 			v.yaw += Math.max( - maxTurn, Math.min( maxTurn, dyaw ) );
-			v.speed += ( targetSpeed - v.speed ) * ( 1 - Math.exp( - step * 2.2 ) );
+			const speedRate = emergencyBrake ? 8.5 : 2.2;
+			v.speed += ( targetSpeed - v.speed ) * ( 1 - Math.exp( - step * speedRate ) );
 
 			const fx = Math.sin( v.yaw ), fz = Math.cos( v.yaw );
-			v.position.x += fx * v.speed * step;
-			v.position.z += fz * v.speed * step;
+			let stepX = fx * v.speed * step;
+			let stepZ = fz * v.speed * step;
+			// Hard hull-envelope guard: never advance deeper into the player's boat hull
+			if ( playerBoatPos && ( stepX !== 0 || stepZ !== 0 ) ) {
+
+				const cx = v.position.x + fx * v.colliderZOff;
+				const cz = v.position.z + fz * v.colliderZOff;
+				const toPx = playerBoatPos.x - cx, toPz = playerBoatPos.z - cz;
+				const lx = Math.abs( toPx * fz - toPz * fx );
+				const lz = Math.abs( toPx * fx + toPz * fz );
+				if ( lx < v.colliderHalf.x + 2.8 && lz < v.colliderHalf.z + 5.2 ) {
+
+					const d2 = toPx * toPx + toPz * toPz;
+					if ( d2 > 1e-6 ) {
+
+						const inward = ( stepX * toPx + stepZ * toPz ) / d2;
+						if ( inward > 0 ) {
+
+							stepX -= toPx * inward;
+							stepZ -= toPz * inward;
+
+						}
+
+					}
+
+				}
+
+			}
+			v.position.x += stepX;
+			v.position.z += stepZ;
 
 			// Wave-coupled heave, pitch & roll synced with unified TideSystem seaLevel
 			const heave = Math.sin( this.t * 1.35 + v.phase ) * 0.14 * waveScale;
@@ -539,6 +610,17 @@ export class HarborTraffic {
 			v.position.y = seaLevel + heave;
 			v.root.position.copy( v.position );
 			v.root.rotation.set( pitch, v.yaw, roll, 'YXZ' );
+			if ( v.collider && this.colliders ) {
+
+				this.colliders.updateBox(
+					v.collider,
+					v.position.x + fx * v.colliderZOff,
+					v.position.y + v.colliderYOff,
+					v.position.z + fz * v.colliderZOff,
+					v.yaw
+				);
+
+			}
 
 			// Emit subtle bow spray, stern ripples & foam wake when near the camera
 			const camD = cameraPos ? Math.hypot( cameraPos.x - v.position.x, cameraPos.z - v.position.z ) : 999;
@@ -591,6 +673,11 @@ export class HarborTraffic {
 			const tiltZ = Math.sin( ph * 1.13 ) * 0.12 * waveScale;
 			b.root.position.set( b.spec.x, seaLevel + heave, b.spec.z );
 			b.root.rotation.set( tiltX, b.spec.phase + Math.sin( this.t * 0.2 + b.spec.phase ) * 0.18, tiltZ );
+			if ( b.collider && this.colliders ) {
+
+				this.colliders.updateCylinder( b.collider, b.spec.x, b.spec.z, seaLevel + heave - 2.0, seaLevel + heave + 3.2 );
+
+			}
 			const camD = cameraPos ? Math.hypot( cameraPos.x - b.spec.x, cameraPos.z - b.spec.z ) : 999;
 			if ( camD < 95 && step > 0 ) {
 

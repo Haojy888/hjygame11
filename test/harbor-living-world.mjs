@@ -32,9 +32,12 @@ import { Debris } from '../src/world/Debris.js';
 import { WORLD } from '../src/world/WorldLayout.js';
 import { BoatModel } from '../src/world/BoatModel.js';
 import { OffshoreBoatModel } from '../src/world/OffshoreBoatModel.js';
+import { BoatController } from '../src/player/BoatController.js';
+import { loadGLB } from '../src/engine/loaders/GLTF.js';
+import { Vendor } from '../src/game/Vendor.js';
 import { defaultBoatCustomization } from '../src/game/BoatCustomization.js';
 import { defaultUpgrades } from '../src/game/Gear.js';
-import { NPC_NAV_NODES, NPC_NAV_GRAPH } from '../src/game/NpcRoutine.js';
+import { NPC_NAV_NODES, NPC_NAV_GRAPH, NPC_ROUTINES } from '../src/game/NpcRoutine.js';
 import { LIGHTHOUSE, COASTAL_SITES } from '../src/game/ExplorationLandmarks.js';
 import { WRECK_SITE } from '../src/game/Expedition.js';
 import { STATION, BUOY, RESTORATION_SITES } from '../src/game/Voyage.js';
@@ -437,6 +440,7 @@ const offshoreRocks = worldColliders.cylinders.filter( ( c ) => c.tag === 'rock'
 const seaObstacles = [
 	...offshoreRocks.map( ( rk ) => ( { name: `rock(${ rk.x.toFixed( 0 ) },${ rk.z.toFixed( 0 ) })`, x: rk.x, z: rk.z, r: rk.radius } ) ),
 	...HARBOR_BUOYS.map( ( b ) => ( { name: `buoy:${ b.id }`, x: b.x, z: b.z, r: 2.5 } ) ),
+	...[ [ - 155, 185 ], [ - 182, 218 ], [ 76, 193 ], [ 152, 290 ] ].map( ( [ x, z ], i ) => ( { name: `expBuoy:${ i + 1 }`, x, z, r: 2.5 } ) ),
 	{ name: 'StationBuoy', x: BUOY.x, z: BUOY.z, r: 4 },
 	...Object.values( COASTAL_SITES || {} ).filter( ( s ) => Number.isFinite( s.x ) ).map( ( s ) => ( { name: `coastal:${ s.name }`, x: s.x, z: s.z, r: 10 } ) ),
 	...SECRET_SITES.filter( ( s ) => s.z > 20 ).map( ( s ) => ( { name: `secret:${ s.id }`, x: s.x, z: s.z, r: 12 } ) ),
@@ -537,6 +541,195 @@ for ( const BoatCls of [ BoatModel, OffshoreBoatModel ] ) {
 
 }
 
+// 7g. Otto stands cleanly OFF the pier/boardwalk walkway (clear of all obstacles), Vendor hides stick fallback during GLB load, and loadGLB deduplicates concurrent fetches
+for ( const [ slotName, routine, minAxisDist, axisX ] of [
+	[ 'otto.day', NPC_ROUTINES.otto.day, 2.5, WORLD.pier.x ],
+	[ 'otto.night', NPC_ROUTINES.otto.night, 2.0, 54.6 ],
+] ) {
+
+	const base = NPC_NAV_NODES[ routine.node ];
+	const off = routine.standOffset || [ 0, 0 ];
+	const wx = base.x + off[ 0 ], wz = base.z + off[ 1 ];
+	assert.ok( Math.abs( wx - axisX ) >= minAxisDist, `${ slotName } stands well off walkway centerline (x=${ wx.toFixed( 1 ) } vs axis=${ axisX })` );
+	const cl = minWorldClear( wx, wz, 0.4, [ 'pierDeck' ], true );
+	assert.ok( cl.minCl >= 1.2, `${ slotName } clear of all harbor/village/driftwood obstacles (got ${ cl.minCl.toFixed( 2 ) }m vs ${ cl.worst })` );
+
+}
+{
+
+	const prevAssetFile = globalThis.__assetFile;
+	const prevFetch = globalThis.fetch;
+	try {
+
+		delete globalThis.__assetFile;
+		const sampleBuf = readFileSync( new URL( '../public/models/harbor-cc0/ocean_buoy.glb', import.meta.url ) );
+		const ab = sampleBuf.buffer.slice( sampleBuf.byteOffset, sampleBuf.byteOffset + sampleBuf.byteLength );
+		let fetchCount = 0;
+		globalThis.fetch = async () => {
+
+			fetchCount ++;
+			return { ok: true, status: 200, arrayBuffer: async () => ab.slice( 0 ) };
+
+		};
+		const [ g1, g2, g3 ] = await Promise.all( [
+			loadGLB( '/models/cc0/ocean_buoy.glb?dedupTest=1' ),
+			loadGLB( '/models/cc0/ocean_buoy.glb?dedupTest=1' ),
+			loadGLB( '/models/cc0/ocean_buoy.glb?dedupTest=1' ),
+		] );
+		assert.equal( fetchCount, 1, 'loadGLB deduplicates 3 concurrent requests for the same URL into 1 fetch' );
+		assert.ok( g1.json && g2.json && g3.json, 'all deduplicated callers receive parsed GLB output' );
+
+		// Vendor with character config keeps blocky procedural figure hidden while loading
+		let resolveChar;
+		globalThis.fetch = () => new Promise( ( r ) => { resolveChar = r; } );
+		const dummyVendor = new Vendor( {
+			id: 'otto-test',
+			name: '测试船工',
+			position: new Vector3( 51.6, 1.6, - 64.8 ),
+			character: { url: '/models/characters/joe.glb?pendingTest=1', idle: 'idle', talk: 'talk', greet: 'greet' },
+		} );
+		assert.equal( dummyVendor.figure.visible, false, 'Vendor hides procedural stick-figure fallback while Rocketbox GLB is loading' );
+		resolveChar( { ok: true, status: 200, arrayBuffer: async () => ab.slice( 0 ) } );
+
+	} finally {
+
+		globalThis.__assetFile = prevAssetFile;
+		globalThis.fetch = prevFetch;
+
+	}
+
+}
+
+// 7h. Physical 120 Hz marine collision: full-speed player boat CANNOT pass through AI ships (海燕号 / 信风号) or channel buoys,
+//     approaching AI vessels brake short of an anchored player boat, and swimming capsules are physically blocked!
+{
+
+	const seaColliders = new Colliders();
+	const seaTraffic = new HarborTraffic( { scene: new Scene(), colliders: seaColliders } );
+	assert.equal( seaColliders.boxes.filter( ( b ) => b.tag === 'aiVessel' ).length, 4, 'all 4 AI vessels register dynamic oriented box colliders' );
+	assert.equal( seaColliders.cylinders.filter( ( c ) => c.tag === 'channelBuoy' ).length, 2, 'both harbor channel buoys register solid cylinder colliders' );
+
+	const makeFlatQuery = () => {
+
+		const q = {
+			count: 1, cpuValid: true, version: 1, resultTime: 0, latency: 0.016,
+			points: new Float32Array( 256 ), cpu: new Float32Array( 256 ), resultInputs: new Float32Array( 256 ),
+			allocate( _n, count ) { const s = this.count; this.count += count; return s; },
+			setPoint( slot, x, z ) { this.points[ slot * 4 ] = x; this.points[ slot * 4 + 1 ] = z; },
+			tick( t ) {
+				this.resultInputs.set( this.points );
+				for ( let i = 0; i < this.count; i ++ ) { this.cpu[ i * 4 ] = 0; this.cpu[ i * 4 + 1 ] = 0; this.cpu[ i * 4 + 2 ] = 0; this.cpu[ i * 4 + 3 ] = - 40; }
+				this.resultTime = t; this.version ++;
+			},
+		};
+		return q;
+
+	};
+
+	const testBoatModel = new BoatModel();
+	const flatQuery = makeFlatQuery();
+	const ramBoat = new BoatController( { model: testBoatModel, query: flatQuery, terrain: { heightAt: () => - 40 }, colliders: seaColliders } );
+	let slamHits = 0;
+	ramBoat.onSlam = () => { slamHits ++; };
+
+	// Test A: Ram stationary 海燕号 broadside at full throttle (14 m/s) for 3.0 s
+	const petrel = seaTraffic.vessels[ 0 ];
+	petrel.position.set( 200, 0, 200 );
+	petrel.yaw = Math.PI / 2; // oriented along +X, broadside faces -Z
+	seaColliders.updateBox( petrel.collider, petrel.position.x + Math.sin( petrel.yaw ) * petrel.colliderZOff, petrel.colliderYOff, petrel.position.z + Math.cos( petrel.yaw ) * petrel.colliderZOff, petrel.yaw );
+	ramBoat.position.set( 200, 0, 182 );
+	ramBoat.quaternion.setFromAxisAngle( new Vector3( 0, 1, 0 ), 0 ); // heading +Z straight into petrel broadside
+	ramBoat.velocity.set( 0, 0, 14 );
+	ramBoat.angular.set( 0, 0, 0 );
+	ramBoat.moored = false;
+	ramBoat.driven = true;
+	ramBoat.rpm = 1;
+	ramBoat.throttle = 1;
+	let minObbClearPetrel = Infinity;
+	for ( let f = 0; f < 180; f ++ ) {
+
+		ramBoat.setInput( 1, 0, 1 / 60 );
+		ramBoat.queueQueries();
+		flatQuery.tick( ( f + 1 ) / 60 );
+		ramBoat.update( 1 / 60 );
+		assert.equal( ramBoat.isFinite(), true, 'boat remains finite during full-speed ship collision' );
+		minObbClearPetrel = Math.min( minObbClearPetrel, obbDist2D( petrel.collider, ramBoat.position.x, ramBoat.position.z ) );
+
+	}
+	assert.ok( minObbClearPetrel >= 1.2, `player boat CANNOT sail through 海燕号 at 14 m/s (min OBB center clearance=${ minObbClearPetrel.toFixed( 2 ) }m)` );
+	assert.ok( ramBoat.position.z < petrel.position.z, `player boat blocked on approach side of 海燕号 (z=${ ramBoat.position.z.toFixed( 2 ) } < ${ petrel.position.z })` );
+	assert.ok( slamHits >= 1, 'hull slam callback fires on high-speed vessel collision' );
+
+	// Test B: Ram 17 m sailing ship 信风号 broadside at full throttle (14 m/s)
+	const tradewind = seaTraffic.vessels[ 3 ];
+	tradewind.position.set( 260, 0, 260 );
+	tradewind.yaw = Math.PI / 2;
+	seaColliders.updateBox( tradewind.collider, tradewind.position.x + Math.sin( tradewind.yaw ) * tradewind.colliderZOff, tradewind.colliderYOff, tradewind.position.z + Math.cos( tradewind.yaw ) * tradewind.colliderZOff, tradewind.yaw );
+	ramBoat.position.set( 260, 0, 240 );
+	ramBoat.quaternion.setFromAxisAngle( new Vector3( 0, 1, 0 ), 0 );
+	ramBoat.velocity.set( 0, 0, 14 );
+	ramBoat.angular.set( 0, 0, 0 );
+	let minObbClearShip = Infinity;
+	for ( let f = 0; f < 180; f ++ ) {
+
+		ramBoat.setInput( 1, 0, 1 / 60 );
+		ramBoat.queueQueries();
+		flatQuery.tick( 4 + ( f + 1 ) / 60 );
+		ramBoat.update( 1 / 60 );
+		assert.equal( ramBoat.isFinite(), true, 'boat remains finite during full-speed sailing-ship collision' );
+		minObbClearShip = Math.min( minObbClearShip, obbDist2D( tradewind.collider, ramBoat.position.x, ramBoat.position.z ) );
+
+	}
+	assert.ok( minObbClearShip >= 1.2, `player boat CANNOT sail through 信风号 at 14 m/s (min OBB clearance=${ minObbClearShip.toFixed( 2 ) }m)` );
+	assert.ok( ramBoat.position.z < tradewind.position.z, 'player boat blocked on approach side of 信风号' );
+
+	// Test C: Ram channel beacon buoy dead-center at full throttle (14 m/s)
+	const buoy0 = HARBOR_BUOYS[ 0 ];
+	ramBoat.position.set( buoy0.x, 0, buoy0.z - 16 );
+	ramBoat.quaternion.setFromAxisAngle( new Vector3( 0, 1, 0 ), 0 );
+	ramBoat.velocity.set( 0, 0, 14 );
+	ramBoat.angular.set( 0, 0, 0 );
+	let minBuoyDist = Infinity;
+	for ( let f = 0; f < 180; f ++ ) {
+
+		ramBoat.setInput( 1, 0, 1 / 60 );
+		ramBoat.queueQueries();
+		flatQuery.tick( 8 + ( f + 1 ) / 60 );
+		ramBoat.update( 1 / 60 );
+		assert.equal( ramBoat.isFinite(), true, 'boat remains finite during buoy collision' );
+		minBuoyDist = Math.min( minBuoyDist, Math.hypot( ramBoat.position.x - buoy0.x, ramBoat.position.z - buoy0.z ) );
+
+	}
+	assert.ok( minBuoyDist >= 1.35, `player boat CANNOT tunnel through channel buoy at 14 m/s (min center dist=${ minBuoyDist.toFixed( 2 ) }m)` );
+
+	// Test D: Approaching AI vessel brakes/guards short of a parked player boat directly ahead
+	petrel.position.set( 70, 0, 90 );
+	petrel.yaw = 0;
+	petrel.speed = petrel.spec.speed;
+	const parkedPlayer = new Vector3( 70, 0, 102 );
+	let minAiDist = Infinity;
+	for ( let f = 0; f < 120; f ++ ) {
+
+		seaTraffic.update( 0.05, { seaLevel: 0, playerBoatPos: parkedPlayer } );
+		const d = Math.hypot( petrel.position.x - parkedPlayer.x, petrel.position.z - parkedPlayer.z );
+		minAiDist = Math.min( minAiDist, d );
+
+	}
+	assert.ok( minAiDist >= 6.5, `approaching AI vessel brakes/steers clear of parked player boat (min dist=${ minAiDist.toFixed( 2 ) }m)` );
+
+	// Test E: Swimmer capsule is physically pushed out of AI vessel & buoy colliders, while raycast does not self-occlude
+	const swimmer = new Vector3( petrel.collider.center.x, - 0.3, petrel.collider.center.z );
+	assert.equal( seaColliders.resolveCapsule( swimmer, 0.45, 1.75, 0 ), true, 'swimmer capsule collides solidly with AI vessel' );
+	assert.ok( obbDist2D( petrel.collider, swimmer.x, swimmer.z ) >= 0.44, 'swimmer pushed cleanly outside AI vessel hull' );
+	const buoySwimmer = new Vector3( buoy0.x + 0.2, - 0.3, buoy0.z );
+	assert.equal( seaColliders.resolveCapsule( buoySwimmer, 0.45, 1.75, 0 ), true, 'swimmer capsule collides solidly with channel buoy' );
+	assert.ok( Math.hypot( buoySwimmer.x - buoy0.x, buoySwimmer.z - buoy0.z ) >= 1.29, 'swimmer pushed cleanly outside channel buoy' );
+	assert.equal( seaColliders.raycast( new Vector3( buoy0.x, 0.5, buoy0.z - 5 ), new Vector3( 0, 0, 1 ), 5 ), 5, 'non-occluding marine buoy collider never self-blocks interaction raycast' );
+
+	testBoatModel.dispose();
+
+}
+
 assert.deepEqual( errors, [], `zero WebGPU validation errors (got: ${ errors.join( '; ' ) })` );
-console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, full-world anti-clipping 100% PASS, 0 GPU errors)` );
+console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, full-world + 120Hz marine anti-clipping 100% PASS, 0 GPU errors)` );
 process.exit( 0 );

@@ -241,7 +241,9 @@ export class ExplorationWorld {
 			const chainKit = new GeoKit(), floor = this.app.terrainData.heightAt( x, z );
 			for ( let y = - 0.6, n = 0; y > Math.max( floor, - 32 ); y -= 0.38, n ++ ) chainKit.add( 'metal', torus( 0.10, 0.025, 5, 9 ).rotateY( n % 2 * Math.PI / 2 ).translate( x + Math.sin( y * 0.13 ) * 0.35, y, z ), { color: 0x625f4b } );
 			const chain = new Group(); this.group.add( chain ); finish( chainKit, chain, '浮标锚链' );
-			finish( kit, group, '航标' ); this.buoys.push( { group, lamp, chain, x, z, phase: i * 1.7 } );
+			finish( kit, group, '航标' );
+			const collider = this.app.colliders?.addCylinder( x, z, 0.92, - 2.0, 2.8, { tag: 'channelBuoy', occludes: false } ) || null;
+			this.buoys.push( { group, lamp, chain, x, z, phase: i * 1.7, collider } );
 
 		}
 
@@ -300,6 +302,7 @@ export class ExplorationWorld {
 			b.group.visible = cp.distanceToSquared( b.group.position ) < 220 ** 2; b.chain.visible = cp.distanceToSquared( b.group.position ) < 48 ** 2;
 			b.group.position.y = ( G.seaLevel.value || 0 ) + Math.sin( this.time * 1.3 + b.phase ) * 0.15;
 			b.group.rotation.z = Math.sin( this.time * 0.8 + b.phase ) * 0.06; b.group.rotation.x = Math.cos( this.time + b.phase ) * 0.05;
+			if ( b.collider ) this.app.colliders.updateCylinder( b.collider, b.x, b.z, b.group.position.y - 2.0, b.group.position.y + 2.8 );
 			const flash = night && ( this.time + b.phase ) % 3.8 < 0.3; b.lamp.material.emissive.setRGB( flash ? 3 : 0, flash ? 1.5 : 0, flash ? 0.5 : 0 );
 
 		}

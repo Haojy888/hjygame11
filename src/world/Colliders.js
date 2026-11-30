@@ -16,12 +16,12 @@ export class Colliders {
 	}
 
 	// center: world center, half: half extents (x, y, z) in the box's local frame, rotY: yaw (radians)
-	addBox( center, half, rotY = 0, { walkable = false, solid = true, tag = '', climbTo = null } = {} ) {
+	addBox( center, half, rotY = 0, { walkable = false, solid = true, occludes = true, tag = '', climbTo = null } = {} ) {
 
 		const b = {
 			center: center.clone(), half: half.clone(), rotY,
 			cos: Math.cos( rotY ), sin: Math.sin( rotY ),
-			walkable, solid, tag,
+			walkable, solid, occludes, tag,
 			climbTo: climbTo?.clone() || null,
 			top: center.y + half.y, bottom: center.y - half.y,
 			radius: Math.hypot( half.x, half.z ),
@@ -31,10 +31,32 @@ export class Colliders {
 
 	}
 
-	addCylinder( x, z, radius, yMin, yMax, { tag = '' } = {} ) {
+	updateBox( b, x, y, z, rotY = b.rotY ) {
 
-		const c = { x, z, radius, yMin, yMax, tag };
+		b.center.set( x, y, z );
+		b.rotY = rotY;
+		b.cos = Math.cos( rotY );
+		b.sin = Math.sin( rotY );
+		b.top = y + b.half.y;
+		b.bottom = y - b.half.y;
+		return b;
+
+	}
+
+	addCylinder( x, z, radius, yMin, yMax, { solid = true, occludes = true, tag = '' } = {} ) {
+
+		const c = { x, z, radius, yMin, yMax, solid, occludes, tag };
 		this.cylinders.push( c );
+		return c;
+
+	}
+
+	updateCylinder( c, x, z, yMin = c.yMin, yMax = c.yMax ) {
+
+		c.x = x;
+		c.z = z;
+		c.yMin = yMin;
+		c.yMax = yMax;
 		return c;
 
 	}
@@ -146,6 +168,7 @@ export class Colliders {
 
 		for ( const c of this.cylinders ) {
 
+			if ( c.solid === false ) continue;
 			if ( pos.y + height <= c.yMin + 0.00001 || pos.y + stepHeight >= c.yMax - 0.00001 ) continue;
 			const dx = pos.x - c.x, dz = pos.z - c.z;
 			const r = c.radius + radius;
@@ -267,6 +290,7 @@ export class Colliders {
 			}
 			if ( dy !== 0 ) for ( const c of this.cylinders ) {
 
+				if ( c.solid === false ) continue;
 				const ceiling = dy > 0 && oldY + height <= c.yMin + 0.00001 && pos.y + height > c.yMin;
 				const top = dy < 0 && oldY >= c.yMax - 0.00001 && pos.y < c.yMax;
 				if ( ! ceiling && ! top || ( pos.x - c.x ) ** 2 + ( pos.z - c.z ) ** 2 >= ( c.radius + radius ) ** 2 ) continue;
@@ -291,7 +315,7 @@ export class Colliders {
 		let best = maxDist;
 		for ( const b of this.boxes ) {
 
-			if ( ! b.solid ) continue;
+			if ( ! b.solid || b.occludes === false ) continue;
 			const ox = origin.x - b.center.x, oz = origin.z - b.center.z, oy = origin.y - b.center.y;
 			const lox = ox * b.cos - oz * b.sin, loz = ox * b.sin + oz * b.cos;
 			const ldx = dir.x * b.cos - dir.z * b.sin, ldz = dir.x * b.sin + dir.z * b.cos;
@@ -312,6 +336,7 @@ export class Colliders {
 		}
 		for ( const c of this.cylinders ) {
 
+			if ( c.solid === false || c.occludes === false ) continue;
 			const x = origin.x - c.x, z = origin.z - c.z;
 			const aa = dir.x * dir.x + dir.z * dir.z, bb = x * dir.x + z * dir.z, cc = x * x + z * z - c.radius * c.radius;
 			let lo = 0, hi = best;

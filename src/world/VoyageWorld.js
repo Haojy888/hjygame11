@@ -92,6 +92,7 @@ export class VoyageWorld {
 		app.localLights?.add( this.light );
 		this.buoy = build( '旧呼号浮标', [ [ cylinder( 0.5, 0.62, 0.65, 16 ), 0xdf9d46 ], [ cylinder( 0.055, 0.06, 1.8, 8 ).translate( 0, 0.8, 0 ), 0x657b77 ],
 			[ sphere( 0.12, 10, 6 ).translate( 0, 1.7, 0 ), 0xd3bd72 ], [ box( 0.34, 0.2, 0.06 ).translate( 0, 0.7, - 0.1 ), 0xd9d4b9 ] ], this.group );
+		this.buoyCollider = app.colliders?.addCylinder( BUOY.x, BUOY.z, 0.68, - 2.0, 2.4, { tag: 'voyageBuoy', occludes: false } ) || null;
 		build( '海床值班记录器', [ [ box( 0.75, 0.65, 0.5 ), 0x7d9286 ], [ box( 0.5, 0.35, 0.03 ).translate( 0, 0.12, - 0.27 ), 0xbfb799 ],
 			[ cylinder( 0.05, 0.06, 0.5, 8 ).translate( - 0.2, 0.55, 0 ), 0x56685f ] ], this.group ).position.copy( this.targets.record ).add( V( 0, - 0.35, 0 ) );
 		this.salvage = new Map();
@@ -125,6 +126,9 @@ export class VoyageWorld {
 		this.weatherBuoyLamp = new Mesh( sphere( 0.14, 10, 6 ), new Material( { color: 0xf4a842, roughness: 0.25 } ) );
 		this.weatherBuoyLamp.position.y = 2.05;
 		this.weatherBuoy.add( this.weatherBuoyLamp );
+		this.visitorCollider = app.colliders?.addBox( V( 0, - 1000, 0 ), V( 1.05, 1.5, 2.45 ), 0, { solid: false, occludes: false, tag: 'voyageBoat' } ) || null;
+		this.weatherBuoyCollider = app.colliders?.addCylinder( 0, 0, 0.74, - 2.0, 2.6, { solid: false, occludes: false, tag: 'voyageBuoy' } ) || null;
+		this.crateCollider = app.colliders?.addBox( V( 0, - 1000, 0 ), V( 0.52, 0.9, 0.40 ), 0, { solid: false, occludes: false, tag: 'voyageCrate' } ) || null;
 		this.legendFin = build( '远海巨影背鳍', [
 			[ box( 0.12, 0.85, 1.45 ).rotateX( - 0.22 ).translate( 0, 0.38, 0 ), 0x163978 ],
 			[ box( 0.08, 0.55, 0.8 ).rotateX( - 0.35 ).translate( 0, 0.62, - 0.45 ), 0x2f68bd ],
@@ -206,6 +210,7 @@ export class VoyageWorld {
 		this.lampMat.emissive.setRGB( active ? 0.2 : 0, active ? 1.2 : 0, active ? 0.5 : 0 ); this.light.enabled = active;
 		const buoySea = this.waterAt( 0, BUOY, sea ); this.targets.buoy.y = buoySea + 0.6;
 		this.buoy.position.set( BUOY.x, buoySea + 0.1, BUOY.z ); this.buoy.rotation.z = sea * 0.2;
+		if ( this.buoyCollider ) app.colliders.updateCylinder( this.buoyCollider, BUOY.x, BUOY.z, buoySea - 1.9, buoySea + 2.5 );
 		for ( const [ id, item ] of this.salvage ) {
 
 			item.mesh.visible = ! voyage.salvaged.includes( id ) && app.camera.position.distanceTo( item.point ) < 160 && ( id !== 'bell' || ! this.assets.models.has( 'bell' ) );
@@ -244,6 +249,24 @@ export class VoyageWorld {
 			this.weatherBuoy.rotation.set( Math.cos( this.time * 1.1 ) * 0.09, this.time * 0.08, Math.sin( this.time * 0.9 ) * 0.1 );
 			const blink = ( this.time * 1.4 ) % 1 < 0.35;
 			this.weatherBuoyLamp.material.emissive.setRGB( blink ? 3.2 : 0.2, blink ? 1.8 : 0.1, blink ? 0.3 : 0 );
+			if ( this.visitorCollider ) {
+
+				this.visitorCollider.solid = event?.type === 'supply';
+				if ( this.visitorCollider.solid ) app.colliders.updateBox( this.visitorCollider, site.x, this.eventSurfaceY + 0.4, site.z, 0 );
+
+			}
+			if ( this.weatherBuoyCollider ) {
+
+				this.weatherBuoyCollider.solid = event?.type === 'stormBeacon';
+				if ( this.weatherBuoyCollider.solid ) app.colliders.updateCylinder( this.weatherBuoyCollider, site.x, site.z, this.eventSurfaceY - 2.0, this.eventSurfaceY + 2.6 );
+
+			}
+			if ( this.crateCollider ) {
+
+				this.crateCollider.solid = event?.type === 'drift';
+				if ( this.crateCollider.solid ) app.colliders.updateBox( this.crateCollider, site.x, this.eventSurfaceY + 0.15, site.z, this.crate.rotation.y );
+
+			}
 			const orbit = this.time * 0.55;
 			this.legendFin.position.set( Math.cos( orbit ) * 4.5, this.eventSurfaceY - 0.15 + Math.sin( this.time * 2.4 ) * 0.22, Math.sin( orbit ) * 4.5 );
 			this.legendFin.rotation.y = - orbit;
@@ -256,6 +279,12 @@ export class VoyageWorld {
 
 			}
 			this.shoal.instanceMatrix.needsUpdate = this.snow.instanceMatrix.needsUpdate = true;
+
+		} else {
+
+			if ( this.visitorCollider ) this.visitorCollider.solid = false;
+			if ( this.weatherBuoyCollider ) this.weatherBuoyCollider.solid = false;
+			if ( this.crateCollider ) this.crateCollider.solid = false;
 
 		}
 		this.maskAnchor.position.copy( this.visitor.position ); this.maskAnchor.quaternion.copy( this.visitor.quaternion );

@@ -37,12 +37,14 @@ const _t = new THREE.Vector3();
 
 export class Whale {
 
-	constructor( { scene, terrain, query = null, spray = null, url = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/whale/' } ) {
+	constructor( { scene, terrain, query = null, spray = null, colliders = null, url = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/whale/' } ) {
 
 		this.scene = scene;
 		this.terrain = terrain;
 		this.query = query;
 		this.spray = spray;
+		this.colliders = colliders;
+		this.collider = null;
 		this.url = url;
 		this.ready = false;
 		this.group = new THREE.Group();
@@ -103,6 +105,11 @@ export class Whale {
 			}
 
 			this.scene.add( this.group );
+			if ( this.colliders && ! this.collider ) {
+
+				this.collider = this.colliders.addEllipsoid( this.brain.position, new THREE.Vector3( 1.75, 1.45, 5.8 ), this.brain.quaternion );
+
+			}
 			this.ready = true;
 			this.update( 0, null );
 
@@ -291,6 +298,13 @@ export class Whale {
 		const b = this.brain;
 		b.update( dt );
 		this._pose();
+		if ( this.collider ) {
+
+			this.collider.center.copy( b.position );
+			this.collider.rotation.copy( b.quaternion );
+			this.collider.inverse.copy( b.quaternion ).conjugate();
+
+		}
 		this.uWater.value = b.water;
 		this.uWet.value = Math.exp( - b.wetAge / 12 );
 

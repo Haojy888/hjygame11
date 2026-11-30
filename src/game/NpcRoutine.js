@@ -517,11 +517,12 @@ export const NPC_ROUTINES = {
 		},
 		day: {
 			node: 'pier_entry',
-			yaw: 0.15,
+			standOffset: [ - 3.4, - 4.8 ], // stand on open sand beside pier steps (51.6, -64.8), never blocking walkway
+			yaw: 0.72,
 			atStall: false,
 			walkSpeed: 1.15,
 			walkClip: 'npc_walk',
-			placeLabel: '码头入口',
+			placeLabel: '码头入口旁',
 			activity: '栈桥口值守 · 播报潮汐与海况',
 			idleClips: [ 'idle_look_around_01', 'npc_smoke_rest', 'idle_neutral_01', 'gestic_shrug_01' ],
 			talkClips: [ 'gestic_talk_relaxed_01', 'gestic_talk_neutral_01', 'gestic_shrug_01' ],
@@ -585,7 +586,8 @@ export const NPC_ROUTINES = {
 		},
 		night: {
 			node: 'bw_72',
-			yaw: 0.25,
+			standOffset: [ - 2.6, 2.0 ], // stand on open sand beside boardwalk (52.0, -70.0), never blocking path
+			yaw: 0.95,
 			atStall: false,
 			walkSpeed: 1.05,
 			walkClip: 'npc_walk',
