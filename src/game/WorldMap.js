@@ -89,7 +89,7 @@ export function navigationInfo( destination, position ) {
 
 export function locationGroup( entry ) {
 
-	if ( [ 'harbor', 'joe', 'marta', 'otto', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
+	if ( [ 'harbor', 'joe', 'marta', 'otto', 'trophyWall', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
 	if ( [ 'task', 'story', 'seaJournal', 'expedition', 'voyage', 'radio-event' ].includes( entry.id ) || entry.id.startsWith( 'restore-' ) || entry.id.startsWith( 'survey-route-' ) ) return 'tasks';
 	return 'explore';
 
@@ -129,6 +129,23 @@ export function mapLocations( game ) {
 		const oWhere = o.routine ? `（${ o.walking ? '前往' : '' }${ o.routine.placeLabel }）` : '';
 		const oHint = o.routine ? `${ o.routine.phaseLabel }日程 · ${ o.routine.placeLabel }：${ o.routine.activity } · 靠近按 E 查看潮汐预报与海湾秘闻` : '老船工奥托 · 靠近按 E 查看潮汐预报与出钓建议';
 		entries.splice( 3, 0, { id: 'otto', icon: '奥', label: `奥托 · 老船工${ oWhere }`, x: o.position.x, z: o.position.z, hint: oHint, color: '#9fd0ff' } );
+
+	}
+	if ( game.trophyWall ) {
+
+		const tw = game.trophyWall;
+		const cnt = tw.mounted?.length || 0;
+		entries.splice( game.harborElder ? 4 : 3, 0, {
+			id: 'trophyWall',
+			icon: '榜',
+			label: `港口鱼王标本墙（${ cnt } / 6 尊）`,
+			x: tw.x,
+			z: tw.z,
+			hint: cnt > 0
+				? `步行靠近按 G 瞻仰你亲手钓获的 3D 鱼王标本（当前展出 ${ cnt } / 6 尊），破纪录或捕获传奇巨物会自动上墙`
+				: '乔的鱼摊对面木棚 · 钓获大鱼与传奇巨物后，会自动制成 3D 立体标本挂在墙上',
+			color: '#f2c86b',
+		} );
 
 	}
 	if ( game.state.isGroundUnlocked( 'reef' ) ) entries.push( { id: 'reef', icon: '2', label: '珊瑚礁钓场', x: WORLD.reef.center.x, z: WORLD.reef.center.z, color: '#89ded9' } );
@@ -233,6 +250,7 @@ export function mapLocations( game ) {
 		}
 
 	}
+	entries.push( ...( game.app?.harborTraffic?.mapMarkers?.() || [] ) );
 	entries.push( ...( game.landmarks?.locations() || [] ) );
 	entries.push( ...( game.landmarks?.spottedLocations?.() || [] ) );
 	for ( const survey of MARINE_SURVEYS ) {

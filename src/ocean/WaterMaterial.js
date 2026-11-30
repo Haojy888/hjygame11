@@ -1,6 +1,7 @@
 import { Material, ShaderModule, G } from '../engine/webgpu.js';
 import { commonModule } from '../engine/render/wgsl/common.js';
 import { whaleWaterModule } from './WhaleWater.js';
+import { waterRipplesModule } from './WaterRipples.js';
 import { REFRACTION_GUARD } from './RefractionPass.js';
 
 const IOR = 1.333;
@@ -162,7 +163,7 @@ export class WaterMaterial extends Material {
 		const HULL = !! ( this.hullMaskTexture && this.hullMaskActive );
 		const REFL = !! ( this.reflection && this.reflection.module );
 
-		this.modules = [ commonModule, waterFresnelModule, waterHelpersModule, whaleWaterModule, S.module, sky && sky.module, CL && this.clouds.module,
+		this.modules = [ commonModule, waterFresnelModule, waterHelpersModule, whaleWaterModule, waterRipplesModule, S.module, sky && sky.module, CL && this.clouds.module,
 			SIM && S.shoreSim.module, REFL && this.reflection.module, this.cameraWaterHeightNode && this.cameraWaterHeightNode.module ].filter( Boolean );
 		this.bindings.waterSceneColor = { texture: this.sceneColorTexture };
 		this.bindings.waterSceneDepth = { texture: this.sceneDepthTexture, sampleType: 'unfilterable-float' };
@@ -281,9 +282,10 @@ ${ hasClip ? `	if ( swRt > 0.0 && vDepth < 0.4 ) {
 	let simState = ${ SIM ? 'shoreSimSample( pos.xz )' : 'vec4f( 0.0 )' };
 	let surf = waterSurfaceFragment( lagXZ, footprint, vDepth, in.vs.vFoam, in.vs.vShoreN, in.vs.vShoreFoam + edgeFoam, simState.x, simState, in.vs.vSurfMask, pos );
 	var foam = surf.foam;
-	// the whale's churned white water and flat fluke-print slick (WhaleWater.js)
+	// the whale's churned white water and flat fluke-print slick (WhaleWater.js) + propagating ripples (WaterRipples.js)
 	let whaleW = whaleWater( pos.xz );
-	foam = max( foam, whaleW.x );
+	let ripW = waterRipples( pos.xz );
+	foam = max( foam, max( whaleW.x, ripW.z ) );
 
 	// Which medium is the view ray in before it reaches this fragment? The water surface is a closed
 	// interface: a front face (its air side towards the camera) is seen from the air, a back face from
@@ -300,7 +302,7 @@ ${ SH ? '	let folded = surf.jacobian < 0.1 || normalize( in.vs.vShoreN ).y < 0.3
 	// (tiny self-intersections of the choppy FFT surface render as back faces seen from above),
 	// so pick the side from the camera and bend facets that face away to grazing instead of
 	// flipping them (a flipped normal turns a fold into a white sky-mirror patch).
-	let Nup = normalize( mix( surf.normal, vec3f( 0.0, 1.0, 0.0 ), whaleW.y * 0.75 ) );
+	let Nup = normalize( mix( surf.normal, vec3f( 0.0, 1.0, 0.0 ), whaleW.y * 0.75 ) + vec3f( ripW.x, 0.0, ripW.y ) );
 	let Nside = select( Nup, - Nup, viewFromBelow );
 	let Nview = normalize( Nside + V * max( - dot( Nside, V ) + 0.03, 0.0 ) );
 

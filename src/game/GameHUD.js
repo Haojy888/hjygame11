@@ -16,6 +16,8 @@ import { SECRET_SITES, secretHint } from './Secrets.js';
 import { SPYGLASS_TARGETS, SPYGLASS_TARGET_IDS, KEEPER_EPILOGUE, isLighthouseKeeperComplete } from './ExplorationLandmarks.js';
 import { DRIFT_BOTTLES, DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
 import { TIDAL_FORAGE_SITES } from './TideSystem.js';
+import { getMarketReport, marketPriceFor, marketBadgeText } from './MarketEconomy.js';
+import { TROPHY_PLAQUES } from '../world/TrophyWall.js';
 
 function secretsStatusText( game ) {
 
@@ -528,6 +530,7 @@ export class GameHUD {
 
 			if ( this.vendor?.kind === 'shop' ) this.renderShop();
 			else if ( this.vendor?.kind === 'elder' ) this.renderElder();
+			else if ( this.vendor?.kind === 'trophy' ) this.renderTrophyWall();
 			else this.renderStand();
 
 		}
@@ -1310,7 +1313,15 @@ export class GameHUD {
 		if ( sort === 'value' ) invItems.sort( ( a, b ) => b.value - a.value );
 		else if ( sort === 'weight' ) invItems.sort( ( a, b ) => b.kg - a.kg );
 		else invItems.reverse();
-		const rows = invItems.map( ( f ) => `<div class="gm-row has-cm"><span>${ FISH[ f.species ].name }${ f.record ? '<small>纪录</small>' : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-release="${ f.id }">放生</button></div>` ).join( '' );
+		const report = this.game.marketReport ? this.game.marketReport() : getMarketReport();
+		const rows = invItems.map( ( f ) => {
+
+			const badge = marketBadgeText( f.species, report );
+			const livePrice = marketPriceFor( f.species, f.value, report );
+			const priceLabel = livePrice !== f.value ? `$${ livePrice }<small>原$${ f.value }</small>` : `$${ f.value }`;
+			return `<div class="gm-row has-cm"><span>${ FISH[ f.species ].name }${ f.record ? '<small>纪录</small>' : '' }${ badge ? `<small>${ badge }</small>` : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">${ priceLabel }</span><button class="gm-mini" data-release="${ f.id }">放生</button></div>`;
+
+		} ).join( '' );
 		const caughtCount = ALL_FISH_IDS.filter( ( id ) => ( s.log?.[ id ]?.count || 0 ) > 0 ).length;
 		const photoCount = Object.keys( s.fieldPhotos || {} ).length;
 		const tabs = [
@@ -1334,6 +1345,7 @@ export class GameHUD {
 			<div class="gm-list">
 				<section class="gm-tab-panel" data-tab-panel="catch" ${ tab === 'catch' ? '' : 'hidden' }>
 					${ this.fishingConditionsMarkup() }
+					${ this.marketTickerMarkup( report ) }
 					${ this.baitBarMarkup() }
 					<div class="gm-order-offer">${ this.orderMarkup() }</div>
 					${ sortBar }
@@ -1454,6 +1466,7 @@ export class GameHUD {
 		this.toggleInventory( false );
 		if ( vendor.kind === 'shop' ) this.renderShop();
 		else if ( vendor.kind === 'elder' ) this.renderElder();
+		else if ( vendor.kind === 'trophy' ) this.renderTrophyWall();
 		else this.renderStand();
 		this.stand.classList.add( 'is-open' );
 		releaseMouse( this.game.app?.input );
@@ -1477,13 +1490,21 @@ export class GameHUD {
 		const v = this.vendor || { name: '鱼贩' };
 		const order = s.currentOrder;
 		const bounty = ! order ? s.activeBounty : null;
+		const report = this.game.marketReport ? this.game.marketReport() : getMarketReport();
 		const orderBox = `<div class="gm-order-offer">${ this.orderMarkup() }</div>`;
+		let liveHoldTotal = 0;
 		const rows = s.inventory.map( ( f ) => {
 
 			const matched = ( order && matchesOrder( order, f ) ) || ( bounty && matchesBounty( bounty, f ) );
-			return `<div class="gm-row has-cm ${ matched ? 'is-order-match' : '' }"><span>${ FISH[ f.species ].name }${ matched ? `<small>${ bounty ? '符合悬赏' : '符合委托' }</small>` : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-sell="${ f.id }">出售</button></div>`;
+			const livePrice = marketPriceFor( f.species, f.value, report );
+			const badge = marketBadgeText( f.species, report );
+			liveHoldTotal += livePrice;
+			const priceHtml = livePrice !== f.value ? `$${ livePrice }<small>原$${ f.value }</small>` : `$${ f.value }`;
+			return `<div class="gm-row has-cm ${ matched ? 'is-order-match' : '' }"><span>${ FISH[ f.species ].name }${ matched ? `<small>${ bounty ? '符合悬赏' : '符合委托' }</small>` : '' }${ badge ? `<small>${ badge }</small>` : '' }</span><span class="gm-cm">${ f.cm ?? Math.round( fishLengthCm( f.species, f.kg ) ) } cm</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">${ priceHtml }</span><button class="gm-mini" data-sell="${ f.id }">出售</button></div>`;
 
 		} ).join( '' );
+		const delta = liveHoldTotal - s.holdValue;
+		const deltaNote = delta > 0 ? `（含溢价 +$${ delta }）` : delta < 0 ? `（行情折价 -$${ Math.abs( delta ) }）` : '';
 		const dlg = v.getDialogue?.( {
 			hour: this.game.hour,
 			rain: this.game.app?.weather?.rainIntensity ?? this.game.app?.weather?.rainAmount ?? 0,
@@ -1498,8 +1519,8 @@ export class GameHUD {
 			<h2>${ v.name }</h2>
 			<p class="gm-sub">${ subtitle }</p>
 			${ routineLine }
-			<div class="gm-list">${ this.storyDialogueMarkup( 'buyer' ) }${ this.seaJournalDialogueMarkup( 'buyer' ) }${ this.expeditionMarkup( 'buyer' ) }${ this.stationDialogueMarkup( 'buyer' ) }${ orderBox }${ this.bountyBoardMarkup( true ) }${ rows || '<div class="gm-empty">没有可出售的鱼。</div>' }${ this.journeyMarkup() }</div>
-			<div class="gm-foot"><button class="gm-btn is-ghost" data-close>离开 (E)</button><button class="gm-btn" data-all ${ s.inventory.length ? '' : 'disabled' }>全部出售 · 鱼价 $${ s.holdValue }</button></div>`;
+			<div class="gm-list">${ this.marketTickerMarkup( report ) }${ this.storyDialogueMarkup( 'buyer' ) }${ this.seaJournalDialogueMarkup( 'buyer' ) }${ this.expeditionMarkup( 'buyer' ) }${ this.stationDialogueMarkup( 'buyer' ) }${ orderBox }${ this.bountyBoardMarkup( true ) }${ rows || '<div class="gm-empty">没有可出售的鱼。</div>' }${ this.journeyMarkup() }</div>
+			<div class="gm-foot"><button class="gm-btn is-ghost" data-close>离开 (E)</button><button class="gm-btn" data-all ${ s.inventory.length ? '' : 'disabled' }>全部出售 · 实收 $${ liveHoldTotal }${ deltaNote }</button></div>`;
 		this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 		this.stand.querySelector( '[data-all]' ).onclick = () => this.game.sellAll();
 		for ( const b of this.stand.querySelectorAll( '[data-sell]' ) ) b.onclick = () => this.game.sell( [ Number( b.dataset.sell ) ] );
@@ -1648,6 +1669,61 @@ GameHUD.prototype.renderElder = function () {
 			<div class="gm-log"><b>潮间带赶海点状态（每轮 12h25m 退潮刷新）</b>${ forageRows }</div>
 		</div>
 		<div class="gm-foot"><span class="gm-sub">按 M 查看「贝」赶海点与岛民实时位置</span><button class="gm-btn is-ghost" data-close>告辞 (E)</button></div>`;
+	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
+
+};
+
+GameHUD.prototype.marketTickerMarkup = function ( report = null ) {
+
+	const r = report || ( this.game.marketReport ? this.game.marketReport() : getMarketReport() );
+	const chips = r.hot.map( ( h ) => `<span class="gm-chip" title="${ h.reason }">🔥 ${ h.name } +${ h.pct }%</span>` ).join( ' ' );
+	const surplusNote = r.surplus ? ` · 到港充足：${ r.surplus.name } (${ r.surplus.pct }%)` : '';
+	return `<article class="gm-bounty-card is-active" data-market-ticker>
+		<div class="gm-bounty-head"><b>今日港口鱼市行情</b><span>${ r.periodLabel }</span></div>
+		<p>${ r.headline }${ surplusNote }</p>
+		<div class="gm-filters">${ chips }</div>
+	</article>`;
+
+};
+
+GameHUD.prototype.openTrophyWall = function () {
+
+	this.openStand( { kind: 'trophy', name: '港口鱼王标本墙' } );
+
+};
+
+GameHUD.prototype.renderTrophyWall = function () {
+
+	const tw = this.game.trophyWall;
+	const mounted = tw?.mounted || [];
+	const totalSlots = TROPHY_PLAQUES.length;
+	const cards = [];
+	for ( let i = 0; i < totalSlots; i ++ ) {
+
+		const m = mounted[ i ];
+		if ( m ) {
+
+			const badge = m.legendary ? '★ 传奇巨物' : `第 ${ i + 1 } 席`;
+			cards.push( `<article class="gm-bounty-card ${ m.legendary ? 'is-active' : '' }" data-trophy-slot="${ i }">
+				<div class="gm-bounty-head"><b>${ m.name } <small>${ m.sci }</small></b><span>${ badge }</span></div>
+				<p>个人纪录：<b>${ m.bestKg.toFixed( 2 ) } kg</b> · 体长 <b>${ m.bestCm } cm</b> · 累计钓获 ${ m.count } 条（3D 立体标本已悬于桃花心木匾额）</p>
+			</article>` );
+
+		} else {
+
+			cards.push( `<article class="gm-bounty-card" data-trophy-slot="${ i }">
+				<div class="gm-bounty-head"><b>第 ${ i + 1 } 席 · 虚位以待</b><span>待挂标本</span></div>
+				<p>钓获更多物种或刷新大鱼纪录后，将自动制作 3D 鱼王标本并挂载至港口荣誉墙。</p>
+			</article>` );
+
+		}
+
+	}
+	this.stand.innerHTML = `
+		<h2>港口鱼王标本墙</h2>
+		<p class="gm-sub">乔的鱼摊对面 · 现已立体展出 ${ mounted.length } / ${ totalSlots } 尊纪录鱼王（按重量与传奇度自动排行）</p>
+		<div class="gm-list" data-trophy-list>${ cards.join( '' ) }</div>
+		<div class="gm-foot"><span class="gm-sub">夜晚走近可欣赏黄铜画廊灯下的鱼王标本</span><button class="gm-btn is-ghost" data-close>关闭 (G)</button></div>`;
 	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 
 };

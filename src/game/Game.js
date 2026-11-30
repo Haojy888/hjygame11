@@ -34,6 +34,9 @@ import { FishAI } from './FishAI.js';
 import { TideSystem, evaluateReefClearance } from './TideSystem.js';
 import { TidalForageWorld } from '../world/TidalForageWorld.js';
 import { PierBirds } from '../world/PierBirds.js';
+import { TrophyWall } from '../world/TrophyWall.js';
+import { getMarketReport } from './MarketEconomy.js';
+import { waterRipples } from '../ocean/WaterRipples.js';
 import { DUSK_BANTER, EVENING_BANTER, pickNpcBark } from './NpcRoutine.js';
 import { G } from '../core/Globals.js';
 
@@ -105,6 +108,8 @@ export class Game {
 		this.driftBottles = new DriftBottleWorld( { scene: app.scene } );
 		this.tidalForage = new TidalForageWorld( { scene: app.scene, terrain: app.terrainData } );
 		this.pierBirds = new PierBirds( { scene: app.scene } );
+		this.trophyWall = new TrophyWall( { scene: app.scene, terrain: app.terrainData, colliders: app.colliders } );
+		this.trophyWall.syncFromLog( this.state.log );
 		this._driftT = 0;
 		this._barkTimers = { joe: 6, marta: 10, dusk: 3 };
 		this._barkSeq = 0;
@@ -134,7 +139,12 @@ export class Game {
 		this._pier = WORLD.pier;
 		this._tmp = new Vector3();
 		this.applyGear();
-		this.state.onChange( () => this.applyGear() );
+		this.state.onChange( () => {
+
+			this.applyGear();
+			this.trophyWall?.syncFromLog?.( this.state.log );
+
+		} );
 
 	}
 
@@ -291,6 +301,7 @@ export class Game {
 		const played = app?.audio?.boatHorn?.();
 		if ( played === false ) return false;
 		const pos = b?.position || app?.player?.position;
+		const aiReplied = pos ? !! app?.harborTraffic?.onPlayerHorn?.( pos ) : false;
 		const whale = app?.whale;
 		if ( pos && whale?.ready && whale.brain?.position ) {
 
@@ -304,6 +315,7 @@ export class Game {
 			}
 
 		}
+		if ( aiReplied ) return 'traffic';
 		if ( pos && app?.terrainData?.coastDistance ) {
 
 			const coast = Math.abs( app.terrainData.coastDistance( pos.x, pos.z ).d );
@@ -395,6 +407,32 @@ export class Game {
 		}
 		if ( ! p.prompt ) p.prompt = { key: 'G', text: `低潮赶海 · ${ near.name }（收集贝类与活饵）` };
 		if ( inp.hit( 'KeyG' ) ) this.collectTidalForage( near.id );
+
+	}
+
+	updateTrophyWall() {
+
+		if ( ! this.trophyWall ) return;
+		const app = this.app, p = app.player, inp = app.input, ui = app.ui?.ui;
+		const inRange = p.mode === 'walk' && this.trophyWall.inRange( p.position );
+		if ( this.hud?.standOpen && this.hud.vendor?.kind === 'trophy' ) {
+
+			if ( ! inRange || inp.hit( 'KeyG' ) || inp.hit( 'KeyE' ) ) this.hud.closeStand();
+			return;
+
+		}
+		if ( ! inRange ) return;
+		if ( app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start || this.guide?.open
+			|| this.hud?.invOpen || this.hud?.standOpen || this.hud?.catchOpen || this.fight || this.landing || this.rescueHold > 0
+			|| inp.enabled === false || inp.focused === false || inp.interrupted ) return;
+		const count = this.trophyWall.mounted?.length || 0;
+		if ( ! p.prompt ) p.prompt = { key: 'G', text: `查看港口鱼王标本墙（已展出 ${ count } / 6 尊）` };
+		if ( inp.hit( 'KeyG' ) ) {
+
+			if ( this.hud?.openTrophyWall ) this.hud.openTrophyWall();
+			else this.toast( count > 0 ? `港口鱼王标本墙当前展出 ${ count } 尊纪录鱼王标本` : '标本墙尚待开张 · 钓获大鱼后会自动制成 3D 标本上墙', 3200 );
+
+		}
 
 	}
 
@@ -1094,6 +1132,7 @@ export class Game {
 		this.landmarks?.update();
 		this.updateDriftBottles( dt );
 		this.updateTidalForage( dt );
+		this.updateTrophyWall();
 		this.pierBirds?.update( dt, this._driftT || 0, p.mode === 'walk' ? p.position : null );
 
 		// prompts when the player has nothing to say
@@ -1268,7 +1307,7 @@ export class Game {
 		let near = null;
 		if ( p.mode === 'walk' ) for ( const v of this.vendors ) if ( v.inRange( p.position ) ) near = v;
 		for ( const v of this.vendors ) v.talking = !! ( hud && hud.standOpen && hud.vendor === v );
-		if ( hud && hud.standOpen && ( ! near || near !== hud.vendor ) ) hud.closeStand();
+		if ( hud && hud.standOpen && hud.vendor?.kind !== 'trophy' && ( ! near || near !== hud.vendor ) ) hud.closeStand();
 		if ( ! near ) {
 
 			if ( p.mode === 'walk' && ! p.prompt && ! this.fight && ! this._cardDismissed && ! ( hud && hud.catchOpen ) ) {
@@ -1306,6 +1345,18 @@ export class Game {
 
 	}
 
+	marketReport() {
+
+		return getMarketReport( {
+			day: this.tideSystem?.day ?? this.app?.settings?.day ?? 0,
+			hour: this.hour,
+			rain: !! this.app?.weather?.rain,
+			thunderstorm: !! this.app?.weather?.thunderstorm,
+			tidePhase: this.tideSystem?.state?.phase || 'mid',
+		} );
+
+	}
+
 	sellAll() {
 
 		return this.sell();
@@ -1314,10 +1365,12 @@ export class Game {
 
 	sell( ids ) {
 
-		const r = this.state.sell( ids );
+		const report = this.marketReport();
+		const r = this.state.sell( ids, report.multipliers );
 		if ( r.count ) {
 
 			const extra = [
+				r.marketDelta > 0 ? `行情溢价 +$${ r.marketDelta }` : r.marketDelta < 0 ? `行情折价 -$${ Math.abs( r.marketDelta ) }` : '',
 				r.bonus ? `任务奖金 $${ r.bonus }（完成 ${ r.completedOrders.length } 项）` : '',
 				r.bountyBonus ? `悬赏奖金 $${ r.bountyBonus }（${ r.completedBounty?.title || '港口悬赏' }）` : '',
 			].filter( Boolean ).join( ' · ' );
@@ -1422,6 +1475,11 @@ export class Game {
 
 		const habitat = this.habitat();
 		if ( ! this.checkFishingAccess( habitat ) ) return;
+		if ( this.rod?.bobber ) {
+
+			waterRipples.emit( this.rod.bobber.x, this.rod.bobber.z, { strength: 0.68, speed: 2.1, life: 1.9, k: 4.8, foam: 0.16 } );
+
+		}
 		if ( this.app?.sardineStorm?.isHotspotAt?.( this.rod.bobber ) ) {
 
 			this.toast( '★ 抛入沙丁鱼风暴饵球！掠食鱼群狂躁聚集，咬钩与大鱼概率大幅提升！', 2800 );
@@ -1470,8 +1528,18 @@ export class Game {
 			rod.dip = b.intent.bobberDip;
 			rod.bobberShiftX = b.intent.bobberShiftX;
 			rod.bobberShiftZ = b.intent.bobberShiftZ;
-			if ( ev.nibble && this.app.audio?.plop ) this.app.audio.plop( rod.bobber );
-			if ( ev.bite && this.app.audio?.fishSplash ) this.app.audio.fishSplash( rod.bobber, 0.35 );
+			if ( ev.nibble ) {
+
+				if ( this.app.audio?.plop ) this.app.audio.plop( rod.bobber );
+				waterRipples.emit( rod.bobber.x, rod.bobber.z, { strength: 0.40, speed: 1.8, life: 1.35, k: 5.6, foam: 0.08 } );
+
+			}
+			if ( ev.bite ) {
+
+				if ( this.app.audio?.fishSplash ) this.app.audio.fishSplash( rod.bobber, 0.35 );
+				waterRipples.emit( rod.bobber.x, rod.bobber.z, { strength: 0.88, speed: 2.7, life: 2.1, k: 4.2, foam: 0.28 } );
+
+			}
 			if ( ev.escaped ) this.toast( '鱼咬钩后逃走了', 1800 );
 			return;
 
@@ -1615,6 +1683,14 @@ export class Game {
 				spray.emit( p, new Vector3( ( Math.random() - 0.5 ) * 1.6, 1.3 + 0.9 * sizeK, ( Math.random() - 0.5 ) * 1.6 ), Math.max( 4, Math.round( 7 * sizeK ) ), 0.04, 0, { spread: 1.1, jitter: 0.35, life: 0.8 } );
 
 			}
+
+		}
+		// Emit real-time expanding water ripples on the ocean shader (normal + glint + foam ring)
+		if ( pos && kind !== 'drip' ) {
+
+			if ( kind === 'splashdown' ) waterRipples.emit( pos.x, pos.z, { strength: Math.min( 1.45, 0.88 * sizeK ), speed: 3.6, life: 2.8, k: 3.2, foam: 0.52 } );
+			else if ( kind === 'launch' ) waterRipples.emit( pos.x, pos.z, { strength: Math.min( 1.2, 0.72 * sizeK ), speed: 3.1, life: 2.4, k: 3.6, foam: 0.40 } );
+			else waterRipples.emit( pos.x, pos.z, { strength: Math.min( 0.65, 0.42 * sizeK ), speed: 2.4, life: 1.7, k: 4.6, foam: 0.20 } );
 
 		}
 		// Leave a spreading churned whitewater patch in WaterMaterial (shared WhaleWater marks)

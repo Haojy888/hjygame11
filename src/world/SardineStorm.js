@@ -7,6 +7,7 @@ import { UniformBlock } from '../engine/gpu/Uniforms.js';
 import { ComputeKernel } from '../engine/gpu/Compute.js';
 import { standard } from '../materials/Materials.js';
 import { Material } from '../engine/render/Material.js';
+import { waterRipples } from '../ocean/WaterRipples.js';
 
 // WebGPU Compute Shader Sardine Storm ("沙丁鱼风暴饵球"):
 // - 2,048 metallic silver sardines simulated 100% on the GPU via ping-pong StorageBuffers and
@@ -677,6 +678,7 @@ export class SardineStorm {
 					this._tmp.set( cx + Math.cos( a ) * r, seaLevel + 0.08, cz + Math.sin( a ) * r );
 					this._vel.set( 0, 2.8 + Math.random() * 1.2, 0 );
 					this.spray.emit( this._tmp, this._vel, 10, 0.045, 0, { spread: 1.1, jitter: 0.35, life: 0.95 } );
+					waterRipples.emit( this._tmp.x, this._tmp.z, { strength: 0.72, speed: 3.1, life: 2.3, k: 3.6, foam: 0.35 } );
 					if ( camDist < 85 && this.audio?.fishSplash ) this.audio.fishSplash( this._tmp, 0.26 );
 
 				}

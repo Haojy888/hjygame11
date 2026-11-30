@@ -354,13 +354,21 @@ export class GameState {
 
 	}
 
-	// sell the given fish ids (all when omitted); returns the money made
-	sell( ids = null ) {
+	// sell the given fish ids (all when omitted); optional priceMultipliers applies live harbor
+	// market demand without changing base value when omitted. Returns the money made.
+	sell( ids = null, priceMultipliers = null ) {
 
 		const keep = [], sold = [];
 		for ( const f of this.inventory ) ( ids === null || ids.includes( f.id ) ? sold : keep ).push( f );
-		let total = 0;
-		for ( const f of sold ) total += f.value;
+		let baseTotal = 0, total = 0;
+		for ( const f of sold ) {
+
+			baseTotal += f.value;
+			const mul = priceMultipliers && Number.isFinite( priceMultipliers[ f.species ] ) ? priceMultipliers[ f.species ] : 1;
+			total += mul === 1 ? f.value : Math.max( 1, Math.round( f.value * mul ) );
+
+		}
+		const marketDelta = total - baseTotal;
 		let bonus = 0, bountyBonus = 0;
 		const completedOrders = [], completedChapters = [], used = new Set();
 		let completedBounty = null;
@@ -412,7 +420,7 @@ export class GameState {
 		this.money += total + bonus + bountyBonus;
 		this.save();
 		this.emit();
-		return { total, count: sold.length, bonus, bountyBonus, completedOrders, completedChapters, completedBounty };
+		return { total, baseTotal, marketDelta, count: sold.length, bonus, bountyBonus, completedOrders, completedChapters, completedBounty };
 
 	}
 

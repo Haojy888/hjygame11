@@ -1,0 +1,313 @@
+import { Group, Mesh, Matrix4, Quaternion, Vector3 } from '../engine/index.js';
+import { standard } from '../materials/Materials.js';
+import { prepare, mergePrepared, box, roundedBox, cylinder, rod, mat4 } from './boat/GeoKit.js';
+import { createPropMaterial, PAT } from '../game/GameMaterials.js';
+import { FishProps } from './fish/FishProps.js';
+import { FISH, ALL_FISH_IDS, fishLengthCm } from '../game/FishTable.js';
+
+// Harbor 3D Fish Trophy Wall ("港口鱼王标本墙"):
+// - Sits on the open boardwalk edge across from Joe's Fish Stand at (58.6, -71.2, yaw = -1.65).
+// - Weathered timber pavilion + dark cedar backboard + overhanging copper-patina eaves + brass header
+//   + 2 night-glowing brass gallery lamps + 6 oval mahogany trophy plaques.
+// - Dynamically mounts the player's top 6 record / legendary catches from `state.log` using real 3D
+//   FishProps 'live' flared-fin geometry (one GPU instanced batch!).
+
+export const TROPHY_WALL = { x: 58.6, z: - 71.2, yaw: - 1.65 };
+
+// Six plaque centers in TrophyWall local space (+Z faces the boardwalk toward Joe's stand).
+export const TROPHY_PLAQUES = [
+	{ x: - 0.94, y: 1.88, z: 0.11 },
+	{ x: 0.00, y: 1.88, z: 0.11 },
+	{ x: 0.94, y: 1.88, z: 0.11 },
+	{ x: - 0.94, y: 1.14, z: 0.11 },
+	{ x: 0.00, y: 1.14, z: 0.11 },
+	{ x: 0.94, y: 1.14, z: 0.11 },
+];
+
+const PARK = new Vector3( 0, - 2000, 0 );
+// Model frame (nose +z, dorsal +y, left flank +x) -> wall plaque local frame:
+// nose right (+X), dorsal up (+Y), right flank facing out toward viewer (+Z).
+const TROPHY_POSE = new Matrix4().makeBasis(
+	new Vector3( 0, 0, - 1 ),
+	new Vector3( 0, 1, 0 ),
+	new Vector3( 1, 0, 0 ),
+);
+
+const _m = new Matrix4();
+const _local = new Matrix4();
+const _world = new Matrix4();
+const _p = new Vector3();
+const _q = new Quaternion();
+const _s = new Vector3();
+
+function buildPavilionGeometry() {
+
+	const P = [];
+	const add = ( g, o ) => P.push( prepare( g, o ) );
+	const POST = { color: 0x6f5841, rough: 0.88, pattern: PAT.wood };
+	const CEDAR = { color: 0x4b3423, rough: 0.84, pattern: PAT.woodX };
+	const TRIM = { color: 0x3b281b, rough: 0.80, pattern: PAT.woodX };
+	const MAHOGANY = { color: 0x5c2416, rough: 0.42, pattern: PAT.woodX };
+	const BRASS = { color: 0xcba14a, rough: 0.28, metal: 0.86 };
+	const COPPER = { color: 0x456b62, rough: 0.52, metal: 0.55, pattern: PAT.rusty };
+	const STONE = { color: 0x7b786e, rough: 0.92, pattern: PAT.sand };
+
+	// Solid stone-and-timber plinth footing (sinks 0.25m into terrain to absorb local slope)
+	add( box( 3.45, 0.42, 0.72 ), { ...STONE, matrix: mat4( 0, 0.02, 0.0 ) } );
+	add( box( 3.24, 0.12, 0.54 ), { ...TRIM, matrix: mat4( 0, 0.26, 0.0 ) } );
+
+	// Two main side timber posts + rear support struts
+	for ( const s of [ - 1, 1 ] ) {
+
+		add( box( 0.14, 2.52, 0.14 ), { ...POST, matrix: mat4( s * 1.56, 1.48, 0.02 ) } );
+		add( box( 0.11, 0.11, 0.76 ), { ...POST, matrix: mat4( s * 1.56, 2.58, 0.16, - 0.18 ) } );
+		// Diagonal knee braces under eaves
+		add( rod( new Vector3( s * 1.56, 2.18, 0.04 ), new Vector3( s * 1.56, 2.52, 0.44 ), 0.036, 0.036, 6 ), POST );
+
+	}
+
+	// Horizontal dark cedar backboard planks (rich contrast behind bright reef & pelagic trophies)
+	for ( let i = 0; i < 11; i ++ ) {
+
+		const py = 0.74 + i * 0.155;
+		const shade = i % 2 === 0 ? 0x4b3423 : 0x432e1f;
+		add( box( 3.04, 0.144, 0.07 ), { ...CEDAR, color: shade, matrix: mat4( 0, py, 0.02 ) } );
+
+	}
+
+	// Perimeter cabinet moulding frame & brass header bar
+	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 2.40, 0.05 ) } );
+	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 0.64, 0.05 ) } );
+	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( - 1.54, 1.52, 0.05 ) } );
+	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( 1.54, 1.52, 0.05 ) } );
+
+	// Engraved brass trophy wall header plaque + mounting rivets
+	add( roundedBox( 1.56, 0.22, 0.04, 0.015, 1 ), { ...MAHOGANY, matrix: mat4( 0, 2.42, 0.12 ) } );
+	add( box( 1.44, 0.14, 0.025 ), { ...BRASS, matrix: mat4( 0, 2.42, 0.14 ) } );
+
+	// Pitched weathered copper-patina awning roof overhanging front (+Z)
+	add( box( 3.56, 0.07, 1.02 ), { ...COPPER, matrix: mat4( 0, 2.66, 0.20, 0.22 ) } );
+	add( box( 3.60, 0.08, 0.06 ), { ...TRIM, matrix: mat4( 0, 2.55, 0.69 ) } );
+
+	// Two brass gallery lamp arms mounted under the front eave
+	for ( const lx of [ - 0.88, 0.88 ] ) {
+
+		add( rod( new Vector3( lx, 2.52, 0.06 ), new Vector3( lx, 2.50, 0.50 ), 0.018, 0.016, 6 ), BRASS );
+		add( cylinder( 0.08, 0.13, 0.07, 10 ), { ...BRASS, matrix: mat4( lx, 2.46, 0.50 ) } );
+
+	}
+
+	// Six carved mahogany oval plaques with brass rim trim & lower brass species plates
+	for ( const pl of TROPHY_PLAQUES ) {
+
+		// Elongated oval mahogany backplate (horizontal wide oval for fish silhouettes)
+		add( cylinder( 0.34, 0.35, 0.045, 16 ), { ...MAHOGANY, matrix: mat4( pl.x, pl.y, pl.z - 0.02, Math.PI / 2, 0, 0, 1.24, 1.0, 0.72 ) } );
+		// Brass outer bezel ring slightly behind the mahogany face
+		add( cylinder( 0.365, 0.365, 0.025, 16 ), { ...BRASS, matrix: mat4( pl.x, pl.y, pl.z - 0.036, Math.PI / 2, 0, 0, 1.24, 1.0, 0.72 ) } );
+		// Small centered brass emblem pin (visible when plaque awaits a catch)
+		add( cylinder( 0.035, 0.035, 0.022, 10 ), { ...BRASS, matrix: mat4( pl.x, pl.y, pl.z + 0.005, Math.PI / 2 ) } );
+		// Lower brass nameplate below each plaque
+		add( box( 0.36, 0.062, 0.022 ), { ...BRASS, matrix: mat4( pl.x, pl.y - 0.285, pl.z - 0.01 ) } );
+
+	}
+
+	return mergePrepared( P );
+
+}
+
+function buildLanternBulbsGeometry() {
+
+	const P = [];
+	const WARM = { color: 0xffd584, rough: 0.2 };
+	for ( const lx of [ - 0.88, 0.88 ] ) {
+
+		P.push( prepare( cylinder( 0.046, 0.038, 0.09, 8 ), { ...WARM, matrix: mat4( lx, 2.40, 0.50 ) } ) );
+
+	}
+	return mergePrepared( P );
+
+}
+
+// Display length scaled cleanly onto an ~0.82 m wide oval trophy plaque while preserving visual size hierarchy.
+export function trophyDisplayLength( species, kg ) {
+
+	const rawL = fishLengthCm( species, Math.max( 0.01, kg ) ) / 100;
+	return Math.min( 0.76, Math.max( 0.34, 0.34 + Math.log1p( rawL * 1.4 ) * 0.24 ) );
+
+}
+
+export class TrophyWall {
+
+	constructor( { scene, terrain, colliders } ) {
+
+		this.x = TROPHY_WALL.x;
+		this.z = TROPHY_WALL.z;
+		this.yaw = TROPHY_WALL.yaw;
+		this.y = terrain ? terrain.heightAt( this.x, this.z ) : 1.98;
+		this.mounted = [];
+
+		this.group = new Group();
+		this.group.name = 'HarborTrophyWall';
+		this.group.position.set( this.x, this.y, this.z );
+		this.group.rotation.y = this.yaw;
+
+		this.material = createPropMaterial( 'trophyWall' );
+		this.pavilion = new Mesh( buildPavilionGeometry(), this.material );
+		this.pavilion.name = 'TrophyPavilion';
+		this.pavilion.castShadow = true;
+		this.pavilion.receiveShadow = true;
+		this.group.add( this.pavilion );
+
+		// Warm brass gallery bulbs illuminated softly from dusk through night
+		this.bulbMaterial = standard( {
+			name: 'trophyWallBulbs',
+			color: 0x000000,
+			vertexColors: true,
+			roughness: 0.22,
+			metalness: 0.0,
+			underwaterLighting: 'none',
+			surface: /* wgsl */`
+	let glow = 0.28 + smoothstep( 0.08, 0.75, frame.night ) * 2.6;
+	s.albedo = in.color.rgb * 0.25;
+	s.emissive = in.color.rgb * glow;
+`,
+		} );
+		this.bulbs = new Mesh( buildLanternBulbsGeometry(), this.bulbMaterial );
+		this.bulbs.name = 'TrophyWallBulbs';
+		this.group.add( this.bulbs );
+
+		if ( scene ) scene.add( this.group );
+
+		if ( colliders ) {
+
+			colliders.addBox(
+				new Vector3( this.x, this.y + 1.32, this.z ),
+				new Vector3( 1.68, 1.32, 0.42 ),
+				this.yaw,
+				{ tag: 'trophyWall' },
+			);
+
+		}
+
+		// World transform of the wall group
+		this.baseMatrix = new Matrix4().makeRotationY( this.yaw ).setPosition( this.x, this.y, this.z );
+
+		// Single FishProps batch holding 1 'live' flared-fin trophy slot per catchable species (21 slots)
+		const fp = this.props = new FishProps();
+		this.slotBySpecies = {};
+		const parkMat = new Matrix4().makeTranslation( PARK.x, PARK.y, PARK.z );
+		ALL_FISH_IDS.forEach( ( id, i ) => {
+
+			const model = FISH[ id ].model;
+			fp.add( 'live', model, parkMat, 'flat', 0.45, {
+				cloudy: 0.02,
+				wet: 0.82,
+				curl: 0,
+				sag: 0,
+				jaw: 0.14,
+			} );
+			this.slotBySpecies[ id ] = i;
+
+		} );
+		this.fishMesh = fp.build();
+		this.fishMesh.name = 'TrophyWallFish';
+		if ( scene ) scene.add( this.fishMesh );
+
+	}
+
+	// Synchronize mounted 3D fish trophies from `state.log`: picks top 6 record / legendary species.
+	syncFromLog( log = {} ) {
+
+		const ranked = [];
+		for ( const id of ALL_FISH_IDS ) {
+
+			const entry = log?.[ id ];
+			if ( ! entry || ! ( entry.count > 0 ) || ! ( entry.bestKg > 0 ) ) continue;
+			const spec = FISH[ id ];
+			const score = ( spec.legendary ? 1000 : 0 ) + entry.bestKg;
+			ranked.push( {
+				species: id,
+				name: spec.name,
+				sci: spec.sci,
+				legendary: !! spec.legendary,
+				bestKg: entry.bestKg,
+				bestCm: entry.bestCm ?? Math.round( fishLengthCm( id, entry.bestKg ) ),
+				count: entry.count,
+				score,
+			} );
+
+		}
+		ranked.sort( ( a, b ) => b.score - a.score || b.bestKg - a.bestKg );
+		const top = ranked.slice( 0, TROPHY_PLAQUES.length );
+
+		// Park every species slot below the world first
+		for ( const id of ALL_FISH_IDS ) {
+
+			this._writeSlot( this.slotBySpecies[ id ], PARK, new Quaternion(), 0.4, 0 );
+
+		}
+
+		const mounted = [];
+		top.forEach( ( item, slotIndex ) => {
+
+			const plaque = TROPHY_PLAQUES[ slotIndex ];
+			const displayL = trophyDisplayLength( item.species, item.bestKg );
+			const model = FISH[ item.species ].model;
+			const halfThick = FishProps.restHeight( model, displayL );
+			const curl = slotIndex % 2 === 0 ? 0.15 : - 0.15;
+
+			// Local plaque transform pushed forward by fish half-thickness so it sits flush on mahogany
+			_local.makeTranslation( plaque.x, plaque.y, plaque.z + halfThick + 0.024 );
+			_world.multiplyMatrices( this.baseMatrix, _local );
+			_m.multiplyMatrices( _world, TROPHY_POSE );
+			_m.decompose( _p, _q, _s );
+
+			this._writeSlot( this.slotBySpecies[ item.species ], _p, _q, displayL, curl );
+			mounted.push( {
+				...item,
+				slot: slotIndex,
+				displayL,
+				worldPos: _p.clone(),
+			} );
+
+		} );
+
+		this.mounted = mounted;
+		this.props.batch.upload();
+		return mounted;
+
+	}
+
+	_writeSlot( index, pos, quat, length, curl ) {
+
+		const fp = this.props;
+		const D = fp.batch.data;
+		const o = index * 16;
+		D[ o ] = pos.x;
+		D[ o + 1 ] = pos.y;
+		D[ o + 2 ] = pos.z;
+		D[ o + 3 ] = length;
+		D[ o + 4 ] = quat.x;
+		D[ o + 5 ] = quat.y;
+		D[ o + 6 ] = quat.z;
+		D[ o + 7 ] = quat.w;
+		D[ o + 9 ] = curl;
+		D[ o + 10 ] = 0;
+		D[ o + 11 ] = 0.16;
+		fp.pos[ index * 4 ] = pos.x;
+		fp.pos[ index * 4 + 1 ] = pos.y;
+		fp.pos[ index * 4 + 2 ] = pos.z;
+		fp.pos[ index * 4 + 3 ] = length;
+
+	}
+
+	inRange( pos ) {
+
+		if ( ! pos ) return false;
+		const dx = pos.x - this.x;
+		const dz = pos.z - this.z;
+		return dx * dx + dz * dz < 3.8 * 3.8;
+
+	}
+
+}

@@ -41,10 +41,13 @@ import { Debris } from './world/Debris.js';
 import { Wildlife } from './world/wildlife/Wildlife.js';
 import { Whale } from './world/marine/Whale.js';
 import { SardineStorm } from './world/SardineStorm.js';
+import { HarborTraffic } from './world/HarborTraffic.js';
+import { TROPHY_WALL } from './world/TrophyWall.js';
 
 import { OceanFFT } from './ocean/OceanFFT.js';
 import { WaterSurface } from './ocean/WaterSurface.js';
 import { WaterMaterial } from './ocean/WaterMaterial.js';
+import { waterRipples } from './ocean/WaterRipples.js';
 import { createFoamTexture } from './ocean/FoamTexture.js';
 import { ShoreWaves } from './ocean/ShoreWaves.js';
 import { ShoreSim } from './ocean/ShoreSim.js';
@@ -325,6 +328,8 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.whale = new Whale( { scene, terrain: this.terrainData, query: this.query, spray: this.spray } );
 		// WebGPU Compute Shader 2,048-fish Sardine Storm baitball + plunging seabirds in open bay
 		this.sardineStorm = new SardineStorm( { scene, terrain: this.terrainData, spray: this.spray, whaleWater: this.whale.water } );
+		// Autonomous AI maritime fishing vessels cruising harbor & offshore lanes
+		this.harborTraffic = new HarborTraffic( { scene, spray: this.spray, whaleWater: this.whale.water } );
 		const fullBoot = qs.has( 'bench' ) || qs.has( 'fullPrecompile' );
 		const whaleReady = fullBoot ? this.loadWhale() : null;
 
@@ -385,10 +390,10 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.player.audio = this.audio;
 		// the fishing game (rod, bites, catch, cooler, fish stand)
 		this.game = new Game( this );
+		if ( this.harborTraffic ) this.harborTraffic.onToast = ( msg, ms ) => this.game?.toast?.( msg, ms );
 		this.avatar = new PlayerAvatar( this );
-		// the lanterns at Joe's fish stand and Marta's chandlery (lit from dusk like the village lamps);
-		// positions are in each stall's frame (x right, z toward the customer), turned by its yaw
-		for ( const [ s, lx, ly, lz ] of [ [ STAND, - 0.9, 1.85, 0.1 ], [ CHANDLERY, - 0.75, 1.58, - 1.45 ] ] ) {
+		// the lanterns at Joe's fish stand, Marta's chandlery, and the Harbor Trophy Wall (lit from dusk)
+		for ( const [ s, lx, ly, lz ] of [ [ STAND, - 0.9, 1.85, 0.1 ], [ CHANDLERY, - 0.75, 1.58, - 1.45 ], [ TROPHY_WALL, 0.0, 2.38, 0.54 ] ] ) {
 
 			const c = Math.cos( s.yaw ), sn = Math.sin( s.yaw );
 			const x = s.x + lx * c + lz * sn, z = s.z - lx * sn + lz * c;
@@ -865,6 +870,15 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			lurePos,
 			audio: this.audio,
 		} );
+		this.harborTraffic?.update( dt, {
+			seaLevel: G.seaLevel.value,
+			windSpeed: G.windSpeed.value,
+			waveAmpMul: this.game?.tideSystem?.waveAmpMul ?? 1,
+			playerBoatPos: this.boatCtl?.position || null,
+			cameraPos: this.camera.position,
+			audio: this.audio,
+		} );
+		waterRipples.update( dt );
 		this.spray.update();
 		if ( this.clouds ) this.clouds.update( dt, this.camera );
 		this.environment.update( dt );
