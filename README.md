@@ -262,6 +262,13 @@ npm test         # 游戏逻辑、任务、视角、输入与界面回归、引�
 | `tools/` | 下载并转换角色、摊位道具和钓鱼音效的脚本 |
 | `test/` | 无界面引擎冒烟测试、游戏逻辑测试（`npm test`），以及 HUD／加载器开发页面 |
 
+## 项目文档
+
+- [开发日志](DEVLOG.md) —— 按提交历史整理的各阶段技术改动
+- [更新日志](CHANGELOG.md) —— 版本变更记录
+- [作者](AUTHORS.md)
+- [第三方素材与许可](CREDITS.md)
+
 ## 版权与致谢
 
 代码采用 MIT 许可证发布，详见 [LICENSE](LICENSE)。第三方素材（Freesound 的 CC0 音频、Poly Haven 的 CC0 扫描资源、Microsoft Rocketbox 的 MIT 角色，以及 OFL／Apache 字体）与技术参考文献详见 [CREDITS.md](CREDITS.md)。
