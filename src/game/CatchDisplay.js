@@ -1,20 +1,32 @@
-import { Matrix4, Quaternion, Vector3 } from '../engine/index.js';
+import { Euler, Matrix4, Quaternion, Vector3 } from '../engine/index.js';
 import { FishProps } from '../world/fish/FishProps.js';
 import { SPECIES } from '../world/fish/FishSpecies.js';
 import { FISH, ALL_FISH_IDS, fishLengthCm } from './FishTable.js';
 
 // Real fish (the world's fish models and wet skin, world/fish/FishProps) for the game:
-//  - the fish you just landed, hanging from the line by the gills and flapping, for a moment
+//  - the live hooked fish fighting underwater, tail-walking and breaching above the waves
+//  - the fish you just landed, swinging out of the sea on the end of the line
 //  - fish on ice at the buyer's stall (static)
-// One props batch built at startup (one pipeline compile): a hanging slot per catchable species,
-// parked far below the world until it is shown, plus the stall's fish.
+// One props batch built at startup (one pipeline compile): a live flared-fin slot per catchable
+// species, parked far below the world until it is shown, plus the stall's fish.
 const PARK = new Vector3( 0, - 2000, 0 );
 // model frame (nose +z, back +y, left flank +x) -> hanging from a hook through the gills: nose up,
 // left flank toward +z, back toward +x (FishProps' 'gill' pose)
 const GILL = new Matrix4().makeBasis( new Vector3( 0, 0, 1 ), new Vector3( 1, 0, 0 ), new Vector3( 0, 1, 0 ) );
+// swimming / leaping combat frame: identity (nose +z, dorsal +y, left flank +x)
+const SWIM = new Matrix4();
 // lying on its side, nose toward +x ('side')
 const SIDE = new Matrix4().makeBasis( new Vector3( 0, 1, 0 ), new Vector3( 0, 0, 1 ), new Vector3( 1, 0, 0 ) );
-const _m = new Matrix4(), _f = new Matrix4(), _q = new Quaternion(), _p = new Vector3(), _s = new Vector3(), _a = new Vector3();
+const _m = new Matrix4(), _f = new Matrix4(), _q = new Quaternion(), _e = new Euler( 0, 0, 0, 'YXZ' );
+const _p = new Vector3(), _s = new Vector3(), _a = new Vector3();
+
+const BILLFISH = new Set( [ 'blueMarlin', 'swordfish', 'sailfish' ] );
+function mouthAnchor( species ) {
+
+	// Hook sits in the corner of the mouth: behind the spear tip on billfish, at the lips on other fish.
+	return BILLFISH.has( species ) ? [ 0, - 0.02, 0.34 ] : [ 0, - 0.01, 0.45 ];
+
+}
 
 // body length (m) for a weight: the species' length-weight relation (FishTable.fishLengthCm), so the
 // fish on the line is the size the catch card reports
@@ -35,7 +47,7 @@ export class CatchDisplay {
 		for ( const id of ALL_FISH_IDS ) {
 
 			const model = FISH[ id ].model;
-			fp.add( 'whole', model, _f, 'gill', 0.3, { anchor: FishProps.gillAnchor( model ), cloudy: 0.1, wet: 1 } );
+			fp.add( 'live', model, _f, 'gill', 0.3, { anchor: FishProps.gillAnchor( model ), cloudy: 0.04, wet: 1 } );
 			this.slot[ id ] = i ++;
 
 		}
@@ -47,7 +59,76 @@ export class CatchDisplay {
 		this.mesh.name = 'GameFish';
 		scene.add( this.mesh );
 		this.shown = null;
+		this.mode = null; // 'fighting' | 'landing'
 		this.t = 0;
+		this.lastWorldPos = new Vector3();
+
+	}
+
+	// Render the live hooked fish thrashing underwater or breaching skyward at the end of the line.
+	// mouth: world position where the fishing line meets the fish's jaw.
+	showFighting( species, kg, { mouth, heading = 0, fight = null, waterY = 0, bank = 0 } = {}, dt = 0 ) {
+
+		const i = this.slot[ species ];
+		if ( i === undefined || ! mouth ) return;
+		if ( this.shown !== species ) this.hide();
+		this.shown = species;
+		this.mode = 'fighting';
+		this.t += Math.max( 0, dt || 0 );
+		// Keep tiny fish slightly readable on open waves while keeping trophies true to real length
+		const L = Math.max( 0.32, fishLength( species, kg ) );
+		const phase = fight?.breachPhase || 'none';
+		const bt = fight?.breachT || 0;
+		const surge = fight?.surge || 0;
+		const headShake = fight?.headShake || 0;
+		const kind = fight?.breachKind || 'leap';
+
+		let noseUp = - 0.14 - 0.22 * surge; // normally bores downward into the sea
+		let roll = Math.max( - 0.65, Math.min( 0.65, bank ) );
+		let curl = Math.sin( this.t * ( 10 + surge * 8 ) ) * ( 0.42 + surge * 0.48 );
+		let sag = 0;
+		let jaw = 0.28 + 0.38 * surge;
+
+		if ( phase === 'telegraph' ) {
+
+			// Charging straight up toward the surface right before bursting into the air
+			noseUp = 0.35 + bt * 0.58;
+			curl = Math.sin( this.t * 20 ) * 0.75;
+			jaw = 0.55;
+
+		} else if ( phase === 'airborne' ) {
+
+			// Parabolic leap: skyward at launch, arcing over the crest, plunging nose-first back in
+			const arcPitch = ( 0.5 - bt ) * 1.95;
+			noseUp = kind === 'tailwalk' ? Math.max( - 0.55, 0.65 - bt * 1.15 ) : arcPitch;
+			const shakeFreq = kind === 'tailwalk' ? 25 : 21;
+			curl = Math.sin( this.t * shakeFreq ) * ( 0.95 + 0.3 * headShake );
+			roll = Math.sin( this.t * 12 + bt * 4 ) * ( kind === 'surface_roll' ? 1.15 : 0.72 );
+			sag = - 0.16 * Math.sin( bt * Math.PI );
+			jaw = 0.85;
+
+		} else if ( phase === 'splashdown' ) {
+
+			// Diving sharply beneath the whitewater foam after crashing down
+			noseUp = - 0.78 * ( 1 - bt * 0.55 );
+			curl = Math.sin( this.t * 17 ) * 0.85 * ( 1 - bt * 0.4 );
+			jaw = 0.45;
+
+		} else if ( fight && fight.distance < 3.5 ) {
+
+			// Tired near the boat: rolling slightly on its flank as it gets brought to the net
+			const tired = 1 - ( fight.stamina ?? 0.5 );
+			noseUp = 0.12 + 0.18 * tired;
+			roll += Math.sin( this.t * 5 ) * 0.38 * tired;
+
+		}
+
+		// Right-handed YXZ: negative X rotation pitches local +Z snout UP toward +Y.
+		_e.set( - noseUp, heading, roll, 'YXZ' );
+		_q.setFromEuler( _e );
+		_f.makeRotationFromQuaternion( _q ).setPosition( mouth );
+		this.lastWorldPos.copy( mouth );
+		this.place( i, _f, SWIM, L, mouthAnchor( species ), curl, sag, jaw );
 
 	}
 
@@ -58,6 +139,7 @@ export class CatchDisplay {
 		if ( i === undefined ) return;
 		if ( this.shown !== species ) this.hide();
 		this.shown = species;
+		this.mode = 'landing';
 		this.t += dt;
 		const model = FISH[ species ].model;
 		const L = fishLength( species, kg );
@@ -66,6 +148,7 @@ export class CatchDisplay {
 		const swing = Math.sin( this.t * 2.6 ) * 0.25 * Math.exp( - this.t * 0.4 );
 		_q.setFromAxisAngle( _a.set( 0, 1, 0 ), faceYaw + swing );
 		_f.makeRotationFromQuaternion( _q ).setPosition( mouth );
+		this.lastWorldPos.copy( mouth );
 		this.place( i, _f, GILL, L, FishProps.gillAnchor( model ), flap, 0, 0.4 + 0.4 * Math.max( 0, Math.sin( this.t * 7 ) ) );
 
 	}
@@ -76,6 +159,7 @@ export class CatchDisplay {
 		_f.makeTranslation( PARK.x, PARK.y, PARK.z );
 		this.place( this.slot[ this.shown ], _f, GILL, 0.3, [ 0, 0, 0 ], 0, 0, 0 );
 		this.shown = null;
+		this.mode = null;
 		this.t = 0;
 
 	}
@@ -98,4 +182,4 @@ export class CatchDisplay {
 
 }
 
-export { SPECIES, SIDE };
+export { SPECIES, SIDE, SWIM, mouthAnchor };

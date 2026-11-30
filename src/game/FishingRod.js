@@ -103,7 +103,13 @@ export class FishingRod {
 		this.depth = 0; // water depth under the bobber (from the query's floor)
 		this.lineOut = 0; // m of line out
 		this.slack = 1;
-		this.fishPos = new Vector3(); // where the hooked fish is (fighting)
+		this.fishPos = new Vector3(); // horizontal target where the hooked fish is (fighting)
+		this.fishMouth = new Vector3(); // exact 3D mouth attachment point (underwater or airborne breach)
+		this.fishHeading = 0; // smoothed world yaw of the fighting fish
+		this.fishBank = 0; // roll bank angle into turns
+		this._fightAnchorDir = new Vector3( 0, 0, 1 );
+		this._fishPrev = new Vector3();
+		this._linePhase = 0;
 		this._wander = 0;
 		this.onLand = null; // callback( 'water' | 'ground' ) when the bobber lands
 		this.tip = new Vector3();
@@ -271,6 +277,13 @@ export class FishingRod {
 		if ( this.state !== 'floating' ) return false;
 		this.setState( 'fighting' );
 		this.fishPos.copy( this.bobber );
+		this.fishMouth.copy( this.bobber );
+		this._fishPrev.copy( this.bobber );
+		_v.copy( this.bobber ).sub( this.tip ).setY( 0 );
+		if ( _v.lengthSq() > 1e-4 ) this._fightAnchorDir.copy( _v.normalize() );
+		else this._fightAnchorDir.set( 0, 0, 1 );
+		this.fishHeading = Math.atan2( this._fightAnchorDir.x, this._fightAnchorDir.z );
+		this.fishBank = 0;
 		return true;
 
 	}
@@ -279,7 +292,8 @@ export class FishingRod {
 	land() {
 
 		this.setState( 'landing' );
-		this._landFrom = this.bobber.clone();
+		this._landFrom = ( this.fishMouth.lengthSq() > 1e-4 ? this.fishMouth : this.bobber ).clone();
+		this.bobber.copy( this._landFrom );
 
 	}
 
@@ -313,12 +327,16 @@ export class FishingRod {
 		p.hand.x += ( target.hand[ 0 ] - p.hand.x ) * k;
 		p.hand.y += ( target.hand[ 1 ] - p.hand.y ) * k;
 		p.hand.z += ( target.hand[ 2 ] - p.hand.z ) * k;
-		// fighting: the rod dips and sways with the fish
+		// fighting: the rod dips and sways with the fish; bowing dips the tip cleanly during aerial breaches
 		let elev = p.elev, side = p.side;
 		if ( this.state === 'fighting' && fight ) {
 
-			elev += - 0.35 * fight.surge + 0.12 * Math.sin( this.t * 2.3 );
-			side += 0.12 * Math.sin( this.t * 1.1 + fight.surge * 2 );
+			const airborne = fight.breachPhase === 'airborne';
+			const bowDip = airborne && fight.bowing ? - 0.52 : 0;
+			const shake = airborne && ! fight.bowing ? Math.sin( this.t * 28 ) * 0.055 * ( fight.headShake || 0 ) : 0;
+			const tailThrob = Math.sin( this.t * ( 10 + fight.surge * 8 ) ) * 0.018 * Math.min( 1.2, fight.tension );
+			elev += - 0.35 * fight.surge + 0.12 * Math.sin( this.t * 2.3 ) + bowDip + shake + tailThrob;
+			side += 0.12 * Math.sin( this.t * 1.1 + fight.surge * 2 ) + ( fight.fightAngle || 0 ) * 0.14;
 
 		}
 
@@ -364,11 +382,12 @@ export class FishingRod {
 		this.bendVel += ( ( bendT - this.bend ) * K - this.bendVel * C ) * dt;
 		this.bend += this.bendVel * dt;
 		this.load += ( loadT - this.load ) * ( 1 - Math.exp( - dt * 6 ) );
-		// bend direction: toward the bobber (rod space, across the blank) when the line is out,
+		// bend direction: toward the live fighting fish mouth (or bobber) when the line is out,
 		// otherwise down toward the reel side (negative bend = loaded back up)
 		if ( this.lineInWater && this.state !== 'flying' ) {
 
-			_v.copy( this.bobber ).applyMatrix4( _m.copy( this.rodMesh.matrix ).invert() ).setY( 0 );
+			const pullTarget = this.state === 'fighting' ? this.fishMouth : this.bobber;
+			_v.copy( pullTarget ).applyMatrix4( _m.copy( this.rodMesh.matrix ).invert() ).setY( 0 );
 			if ( _v.lengthSq() > 1e-6 ) this.bendDir.lerp( _v.normalize(), 1 - Math.exp( - dt * 10 ) ).normalize();
 
 		} else this.bendDir.lerp( _w.set( 0, 0, - 1 ), 1 - Math.exp( - dt * 10 ) ).normalize();
@@ -491,17 +510,58 @@ export class FishingRod {
 
 		} else if ( this.state === 'fighting' && fight ) {
 
-			// the fish runs about at the fight's distance, the bobber dragged under near it
-			this._wander += dt * ( 0.4 + fight.surge * 1.5 );
-			_v.copy( this.fishPos ).sub( this.tip ).setY( 0 );
-			const d0 = _v.length() || 1;
-			_v.multiplyScalar( 1 / d0 );
-			const sideways = _x.set( - _v.z, 0, _v.x ).multiplyScalar( Math.sin( this._wander ) * 0.9 * dt * ( 1 + fight.surge ) );
-			const dist = Math.max( 1, fight.distance );
-			this.fishPos.set( this.tip.x + _v.x * dist, 0, this.tip.z + _v.z * dist ).add( sideways );
-			this.bobber.x += ( this.fishPos.x - this.bobber.x ) * ( 1 - Math.exp( - dt * 6 ) );
-			this.bobber.z += ( this.fishPos.z - this.bobber.z ) * ( 1 - Math.exp( - dt * 6 ) );
-			this.bobber.y += ( this.waterY - 0.05 - 0.2 * fight.surge - this.bobber.y ) * ( 1 - Math.exp( - dt * 8 ) );
+			// True 3D fight kinematics: sweeping runs across the water, diving deep into the column,
+			// and bursting skyward during aerial breaches & tail-walks.
+			this._wander += dt * ( 0.45 + fight.surge * 1.65 );
+			const baseYaw = Math.atan2( this._fightAnchorDir.x, this._fightAnchorDir.z );
+			const sweepYaw = baseYaw + ( fight.fightAngle || 0 ) + Math.sin( this._wander * 1.15 ) * 0.08 * ( 1 + fight.surge );
+			const dist = Math.max( 1.2, fight.distance );
+			this.fishPos.set( this.tip.x + Math.sin( sweepYaw ) * dist, this.waterY, this.tip.z + Math.cos( sweepYaw ) * dist );
+
+			const airborne = fight.breachPhase === 'airborne';
+			const maxSubmerge = Math.max( 0.22, this.depth - 0.35 );
+			const subDepth = Math.min( fight.fishDepth ?? 0.45, maxSubmerge );
+			const targetY = airborne
+				? this.waterY + ( fight.breachHeight || 0 )
+				: fight.breachPhase === 'telegraph'
+					? this.waterY - 0.05
+					: this.waterY - subDepth;
+
+			this._fishPrev.copy( this.fishMouth );
+			const kh = 1 - Math.exp( - dt * ( airborne ? 11 : 7 ) );
+			const kv = 1 - Math.exp( - dt * ( airborne ? 20 : 9 ) );
+			this.fishMouth.x += ( this.fishPos.x - this.fishMouth.x ) * kh;
+			this.fishMouth.z += ( this.fishPos.z - this.fishMouth.z ) * kh;
+			this.fishMouth.y += ( targetY - this.fishMouth.y ) * kv;
+
+			// Compute live swimming/leaping heading & turn bank from actual 3D motion
+			const vx = this.fishMouth.x - this._fishPrev.x, vz = this.fishMouth.z - this._fishPrev.z;
+			const speedH = Math.hypot( vx, vz ) / Math.max( dt, 1e-4 );
+			if ( speedH > 0.25 ) {
+
+				const desiredYaw = Math.atan2( vx, vz );
+				let dyaw = desiredYaw - this.fishHeading;
+				while ( dyaw > Math.PI ) dyaw -= Math.PI * 2;
+				while ( dyaw < - Math.PI ) dyaw += Math.PI * 2;
+				const turnStep = dyaw * ( 1 - Math.exp( - dt * 8 ) );
+				this.fishHeading += turnStep;
+				const bankTarget = MathUtils.clamp( - dyaw * 0.75, - 0.55, 0.55 );
+				this.fishBank += ( bankTarget - this.fishBank ) * ( 1 - Math.exp( - dt * 7 ) );
+
+			} else {
+
+				// Tired or hovered: orient slightly away from the angler
+				const awayYaw = Math.atan2( this.fishMouth.x - this.tip.x, this.fishMouth.z - this.tip.z );
+				let dyaw = awayYaw - this.fishHeading;
+				while ( dyaw > Math.PI ) dyaw -= Math.PI * 2;
+				while ( dyaw < - Math.PI ) dyaw += Math.PI * 2;
+				this.fishHeading += dyaw * ( 1 - Math.exp( - dt * 4 ) );
+				this.fishBank *= Math.exp( - dt * 6 );
+
+			}
+
+			// Keep bobber water-query point directly beneath the fighting fish at the surface
+			this.bobber.set( this.fishMouth.x, this.waterY - 0.05, this.fishMouth.z );
 
 		} else if ( this.state === 'landing' ) {
 
@@ -526,20 +586,32 @@ export class FishingRod {
 
 		}
 
-		// ---- line
+		// ---- line (connects directly to live fighting fish mouth so the line leaps skyward during breaches)
 		const out = this.lineInWater;
-		this.lineOut = out ? this.tip.distanceTo( this.bobber ) : 0;
+		const lineEnd = this.state === 'fighting' ? this.fishMouth : this.bobber;
+		this.lineOut = out ? this.tip.distanceTo( lineEnd ) : 0;
 		const lm = this.lineMat.uniforms;
 		lm.lineA.value.copy( this.tip );
-		lm.lineB.value.copy( this.bobber );
-		const taut = this.state === 'fighting' ? Math.min( 1, ( fight ? fight.tension : 0 ) * 1.5 ) : this.state === 'retrieving' ? 0.6 : 0;
+		lm.lineB.value.copy( lineEnd );
+		const tension = this.state === 'fighting' && fight ? fight.tension : 0;
+		const taut = this.state === 'fighting' ? Math.min( 1, tension * 1.45 ) : this.state === 'retrieving' ? 0.6 : 0;
 		const sag = this.lineOut * ( this.state === 'flying' ? 0.03 : 0.07 ) * ( 1 - taut ) + 0.02;
-		lm.lineCtl.value.copy( this.tip ).lerp( this.bobber, 0.5 ).y -= sag;
+		lm.lineCtl.value.copy( this.tip ).lerp( lineEnd, 0.5 ).y -= sag;
 		// the line near the rod follows the rod's motion a little (whips on the flick)
 		if ( this.state === 'flying' ) lm.lineCtl.value.addScaledVector( _v.copy( this.tip ).sub( tipOld ), - 2 );
 		lm.lineShow.value = 1;
+		// taut line strumming & danger sheen
+		if ( this.state === 'fighting' && fight ) {
+
+			this._linePhase += dt * ( 36 + tension * 34 + ( fight.headShake || 0 ) * 25 );
+			const vibeAmp = Math.max( 0, tension - 0.58 ) * 0.014 + ( fight.headShake || 0 ) * 0.016 * ( fight.bowing ? 0.35 : 1.0 );
+			const danger = MathUtils.clamp( ( tension - 0.80 ) / 0.22, 0, 1 );
+			lm.lineVibe.value.set( taut, vibeAmp, this._linePhase, danger );
+
+		} else lm.lineVibe.value.set( 0, 0, 0, 0 );
+
 		this.lineMesh.visible = visible && out;
-		this.bobberMesh.visible = visible && out && this.state !== 'landing';
+		this.bobberMesh.visible = visible && out && this.state !== 'landing' && this.state !== 'fighting';
 		this.bobberMesh.position.copy( this.bobber );
 		if ( this.state === 'floating' ) {
 

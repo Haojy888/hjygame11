@@ -1,5 +1,5 @@
 import { standard } from '../materials/Materials.js';
-import { Vector3 } from '../engine/index.js';
+import { Vector3, Vector4 } from '../engine/index.js';
 import { ShaderModule } from '../engine/gpu/Shader.js';
 import { commonModule } from '../engine/render/wgsl/common.js';
 
@@ -167,6 +167,8 @@ export function createPropMaterial( name = 'gameProp', extra = {} ) {
 
 // Fishing line: a thin ribbon laid along a sagging curve between two world points, built in the
 // vertex shader from ( t along the line, side ) so it costs one draw and no uploads per frame.
+// lineVibe = ( tension01, vibrationAmpM, phase, dangerTint ): drives standing-wave taut strumming
+// during surges / aerial head-shakes and subtle warm tension sheen near breaking point.
 export function createLineMaterial( segments ) {
 
 	const m = standard( {
@@ -178,23 +180,33 @@ export function createLineMaterial( segments ) {
 			lineB: [ 'vec3f', new Vector3() ],
 			lineCtl: [ 'vec3f', new Vector3() ], // middle control point (sag / belly), quadratic Bezier
 			lineShow: [ 'f32', 0 ],
+			lineVibe: [ 'vec4f', new Vector4() ],
 		},
 		attributes: { aLine: 'vec2f' },
 		vertex: /* wgsl */`
 	let t = v.aLine.x;
 	let side = v.aLine.y;
 	let a = mat.lineA; let b = mat.lineB; let c = mat.lineCtl;
-	let P = ( 1.0 - t ) * ( 1.0 - t ) * a + 2.0 * ( 1.0 - t ) * t * c + t * t * b;
+	var P = ( 1.0 - t ) * ( 1.0 - t ) * a + 2.0 * ( 1.0 - t ) * t * c + t * t * b;
 	let T = normalize( 2.0 * ( 1.0 - t ) * ( c - a ) + 2.0 * t * ( b - c ) + vec3f( 1e-6, 0.0, 0.0 ) );
 	let toCam = frame.cameraPos - P;
 	let dist = length( toCam );
 	let W = normalize( cross( T, toCam ) + vec3f( 0.0, 1e-6, 0.0 ) );
-	// about a pixel wide at any distance (TAA resolves the sub-pixel coverage)
-	let w = max( 0.0006, dist * 0.0006 ) * mat.lineShow;
+	// standing-wave strumming when a big fish strains or shakes its head mid-air
+	let env = sin( t * 3.14159265 );
+	let strum = env * sin( t * 18.849556 + mat.lineVibe.z ) * mat.lineVibe.y;
+	P = P + W * strum;
+	// about a pixel wide at any distance (slightly thicker when pulled taut so the fight line reads clearly)
+	let w = max( 0.0006, dist * ( 0.0006 + 0.00035 * mat.lineVibe.x ) ) * mat.lineShow;
 	v.useWorld = true;
 	v.worldPos = P + W * side * w;
 	v.prevWorldPos = v.worldPos;
 	v.worldNormal = normalize( toCam );
+`,
+		surface: /* wgsl */`
+	let warn = clamp( mat.lineVibe.w, 0.0, 1.0 );
+	s.albedo = mix( s.albedo, vec3f( 0.96, 0.44, 0.28 ), warn * 0.75 );
+	s.emissive = vec3f( 0.45, 0.14, 0.08 ) * warn;
 `,
 	} );
 	m.name = 'fishingLine';

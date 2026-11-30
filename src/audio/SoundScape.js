@@ -543,12 +543,14 @@ export class SoundScape {
 
 	}
 
-	// Soft harmonic chime for Perfect Strike or discovering a drift bottle
+	// Soft harmonic chime for Perfect Strike, Breach Counter or discovering a drift bottle
 	chime( kind = 'strike' ) {
 
 		if ( ! this.enabled || ! this.near ) return;
 		const c = this.ctx, now = c.currentTime;
-		const notes = kind === 'bottle' ? [ 523.25, 659.25, 783.99 ] : [ 587.33, 880.0 ];
+		const notes = kind === 'bottle' ? [ 523.25, 659.25, 783.99 ]
+			: kind === 'counter' ? [ 659.25, 987.77, 1318.5 ]
+				: [ 587.33, 880.0 ];
 		notes.forEach( ( freq, i ) => {
 
 			const t = now + i * 0.07;

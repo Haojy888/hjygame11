@@ -451,6 +451,7 @@ export class FishProps {
 					case 'ice': return iceGeometry( lod );
 					case 'leaf': return leafGeometry( lod );
 					case 'lobster': return lobsterGeometry( lod );
+					case 'live': return fishGeometry( S, { lod, pose: 'swim', mouth: lod < 2, eyes: lod === 0 } );
 					default: return fishGeometry( S, { lod, pose: 'dead', eyes: lod === 0 } );
 
 				}

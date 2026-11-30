@@ -943,10 +943,23 @@ export class GameHUD {
 			this.fBand.style.left = `${ fight.band[ 0 ] / 1.05 * 100 }%`;
 			this.fBand.style.width = `${ ( fight.band[ 1 ] - fight.band[ 0 ] ) / 1.05 * 100 }%`;
 			this.fStam.style.width = `${ fight.stamina * 100 }%`;
-			this.fDist.textContent = `${ fight.distance.toFixed( 1 ) } m`;
+			const altSuffix = fight.breachPhase === 'airborne' && ( fight.breachHeight || 0 ) > 0.1
+				? ` · ↑ 跃空 +${ fight.breachHeight.toFixed( 1 ) } m`
+				: ( fight.fishDepth || 0 ) > 0.45
+					? ` · ↓ 水下 ${ fight.fishDepth.toFixed( 1 ) } m`
+					: '';
+			this.fDist.textContent = `${ fight.distance.toFixed( 1 ) } m${ altSuffix }`;
 			let call = '收线', cls = '';
-			if ( fight.tension > 0.88 ) { call = '松手减压！'; cls = 'is-warn'; }
+			if ( ( fight.counterBannerT || 0 ) > 0 ) { call = '★ 压竿泄力成功！'; cls = 'is-good'; }
+			else if ( fight.breachPhase === 'airborne' ) {
+
+				call = fight.bowing ? '✓ 压竿泄力中…' : '⚡ 空中洗鳃 · 松手压竿！';
+				cls = fight.bowing ? 'is-good' : 'is-warn';
+
+			} else if ( fight.breachPhase === 'telegraph' ) { call = '↑ 即将跃水洗鳃！'; cls = 'is-warn'; }
+			else if ( fight.tension > 0.88 ) { call = '松手减压！'; cls = 'is-warn'; }
 			else if ( fight.surge > 0.55 ) { call = '鱼正在冲刺！'; cls = 'is-warn'; }
+			else if ( fight.distance < 2.8 ) { call = '准备抄网起鱼！'; cls = 'is-good'; }
 			else if ( fight.tension < 0.15 ) { call = '鱼线松了！'; cls = 'is-warn'; }
 			else if ( fight.tension >= fight.band[ 0 ] && fight.tension <= fight.band[ 1 ] ) { call = '张力合适'; cls = 'is-good'; }
 			this.fCall.textContent = call;
@@ -1007,6 +1020,7 @@ export class GameHUD {
 		else note = `<div class="gm-catch-note">个人最佳：${ info.prevBestKg.toFixed( 2 ) } kg · ${ info.prevBestCm } cm</div>`;
 		const bonuses = [
 			info.perfectStrike ? '★ 精准刺鱼' : '',
+			info.breachSaved > 0 ? `⚡ 压竿泄力 ×${ info.breachSaved }` : '',
 			info.streak >= 3 ? `连钓手感 ×${ info.streak }（鱼价 +${ info.streak >= 5 ? 15 : 8 }%）` : '',
 		].filter( Boolean );
 		if ( bonuses.length ) note += `<div class="gm-catch-note">${ bonuses.join( ' · ' ) }</div>`;

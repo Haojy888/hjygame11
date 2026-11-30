@@ -978,10 +978,35 @@ export class Game {
 			if ( rod.bobberShiftZ ) rod.bobberShiftZ *= Math.exp( - ( fishingPaused ? 0 : dt ) * 8 );
 
 		}
-		if ( this.fight && ! fishingPaused ) this.updateFight( dt, lmb );
+		if ( this.fight && ! fishingPaused ) this.updateFight( dt, lmb, rmb );
 
 		const wind = this.tideSystem ? { x: this.tideSystem.windX, z: this.tideSystem.windZ, speed: this.tideSystem.windSpeed } : null;
 		rod.update( fishingPaused ? 0 : dt, { visible: can, fight: this.fight, wind } );
+		// Live 3D hooked fish fighting underwater, tail-walking & breaching above the waves
+		if ( this.fight && rod.state === 'fighting' && can && rod.fishMouth ) {
+
+			this.display?.showFighting?.( this.fight.species, this.fight.kg, {
+				mouth: rod.fishMouth,
+				heading: rod.fishHeading,
+				fight: this.fight,
+				waterY: rod.waterY,
+				bank: rod.fishBank,
+			}, fishingPaused ? 0 : dt );
+			// Surface churn & tail-walk spray trails
+			if ( ! fishingPaused && this.app.spray && dt > 0 ) {
+
+				const nearSurf = Math.abs( rod.fishMouth.y - rod.waterY ) < 0.42;
+				const tailwalk = this.fight.breachPhase === 'airborne' && this.fight.breachKind === 'tailwalk' && ( this.fight.breachHeight || 0 ) < 1.1;
+				const rate = tailwalk ? 24 : ( nearSurf ? 8 + this.fight.surge * 14 : 0 );
+				if ( rate > 0 && Math.random() < dt * rate ) this.emitFightSplash( rod.fishMouth, 'churn', this.fight.kg );
+
+			}
+
+		} else if ( ! this.landing && this.display?.mode === 'fighting' ) {
+
+			this.display.hide?.();
+
+		}
 		// Feed live bobber & FishAI state to nearby 3D swimming fish schools
 		if ( app.reef?.setBaitLure ) {
 
@@ -1034,15 +1059,19 @@ export class Game {
 
 			if ( this.landing ) {
 
-				// with the HUD the fish is shown on the full-screen catch card (studio portrait), not on
-				// the line; without it (headless) it hangs on the line for a moment
-				if ( ! L.card ) this.display.show( L.species, L.kg, m, yaw, dt );
-				else if ( this.display.shown ) this.display.hide();
+				// Swing the glistening 3D fish up out of the sea before the full-screen catch card opens,
+				// then hand off cleanly to the studio FishPortrait so nothing overlaps; headless keeps hanging.
+				if ( ! L.card || ! L.shown ) {
+
+					this.display.show?.( L.species, L.kg, m, yaw, dt );
+					if ( ! L.shown && this.app.spray && Math.random() < dt * 18 ) this.emitFightSplash( m, 'drip', L.kg );
+
+				} else if ( this.display.shown ) this.display.hide();
 				if ( ! L.card && rod.t > 2.8 ) this.endLanding();
 
 			}
 
-		} else if ( this.landing || this.display.shown ) this.endLanding();
+		} else if ( this.landing || ( this.display.shown && this.display.mode !== 'fighting' ) ) this.endLanding();
 
 		p.busy = rod.lineInWater || rod.state === 'windup';
 
@@ -1160,9 +1189,22 @@ export class Game {
 				if ( b && b.phase === 'nibble' ) return { key: '…', text: '鱼在试探鱼饵 · 等浮漂被拉入水中再提竿' };
 				return { key: '右键', text: '等待鱼群靠近 · 点击鼠标右键收线' };
 			case 'retrieving': return { key: '右键', text: '正在收线' };
-			case 'fighting': return this.fight && this.fight.tension > this.fight.band[ 1 ]
-				? { key: '左键', text: '鱼线张力过大 · 快松手！' }
-				: { key: '左键', text: '按住收线 · 张力变红时松手' };
+			case 'fighting': {
+
+				const f = this.fight;
+				if ( f?.breachPhase === 'airborne' ) {
+
+					return f.bowing
+						? { key: '压竿', text: '正压竿泄力中 · 等鱼落水后再继续收线！' }
+						: { key: '松手', text: '⚡ 鱼正在空中洗鳃！快松开左键（或按右键）压竿泄力！' };
+
+				}
+				if ( f?.breachPhase === 'telegraph' ) return { key: '准备', text: '↑ 鱼正冲向水面准备跃水洗鳃 · 准备松手压竿！' };
+				if ( f && f.tension > f.band[ 1 ] ) return { key: '左键', text: '鱼线张力过大 · 快松手！' };
+				if ( f && f.distance < 3.0 ) return { key: '左键', text: '鱼已到船边 · 稳住按住收线抄网起鱼！' };
+				return { key: '左键', text: '按住收线 · 张力变红或鱼跃水时松手' };
+
+			}
 			case 'landing': return null;
 			default: return null;
 
@@ -1525,13 +1567,106 @@ export class Game {
 
 	}
 
-	updateFight( dt, reeling ) {
+	// Emit live ocean spray droplets & whitewater surface foam around a thrashing / breaching hooked fish.
+	emitFightSplash( pos, kind = 'churn', kg = 3 ) {
+
+		const spray = this.app?.spray;
+		const waterY = this.rod?.waterY ?? 0;
+		const sizeK = Math.min( 2.2, 0.55 + Math.pow( Math.max( 0.5, kg ), 0.36 ) * 0.45 );
+		const p = this._tmp;
+		if ( spray?.emit ) {
+
+			if ( kind === 'launch' ) {
+
+				p.set( pos.x, waterY + 0.08, pos.z );
+				const n = Math.round( 18 * sizeK );
+				for ( let i = 0; i < 3; i ++ ) {
+
+					const ang = ( i / 3 ) * Math.PI * 2 + Math.random();
+					spray.emit( p, new Vector3( Math.cos( ang ) * 1.4 * sizeK, 2.8 + 1.8 * sizeK, Math.sin( ang ) * 1.4 * sizeK ), Math.ceil( n / 3 ), 0.06, 0, { spread: 1.5, jitter: 0.45, life: 1.0 } );
+
+				}
+
+			} else if ( kind === 'splashdown' ) {
+
+				p.set( pos.x, waterY + 0.06, pos.z );
+				const n = Math.round( 28 * sizeK );
+				for ( let i = 0; i < 4; i ++ ) {
+
+					const ang = ( i / 4 ) * Math.PI * 2 + Math.random() * 0.5;
+					spray.emit( p, new Vector3( Math.cos( ang ) * 2.4 * sizeK, 2.2 + 1.9 * sizeK, Math.sin( ang ) * 2.4 * sizeK ), Math.ceil( n / 4 ), 0.07, 0, { spread: 1.8, jitter: 0.5, life: 1.25 } );
+
+				}
+
+			} else if ( kind === 'drip' ) {
+
+				p.set( pos.x, pos.y - 0.06, pos.z );
+				spray.emit( p, new Vector3( ( Math.random() - 0.5 ) * 0.6, - 0.4, ( Math.random() - 0.5 ) * 0.6 ), 3, 0.025, 0, { spread: 0.4, jitter: 0.2, life: 0.55 } );
+
+			} else {
+
+				p.set( pos.x, waterY + 0.05, pos.z );
+				spray.emit( p, new Vector3( ( Math.random() - 0.5 ) * 1.6, 1.3 + 0.9 * sizeK, ( Math.random() - 0.5 ) * 1.6 ), Math.max( 4, Math.round( 7 * sizeK ) ), 0.04, 0, { spread: 1.1, jitter: 0.35, life: 0.8 } );
+
+			}
+
+		}
+		// Leave a spreading churned whitewater patch in WaterMaterial (shared WhaleWater marks)
+		const ww = this.app?.whale?.water;
+		if ( ww?.push && ( kind === 'launch' || kind === 'splashdown' ) ) {
+
+			ww.push( {
+				x: pos.x,
+				z: pos.z,
+				r: ( kind === 'splashdown' ? 2.6 : 1.8 ) * sizeK,
+				age: 0,
+				life: kind === 'splashdown' ? 9 : 6,
+				kind: 'foam',
+				peak: kind === 'splashdown' ? 0.95 : 0.72,
+			} );
+
+		}
+
+	}
+
+	updateFight( dt, reeling, bowing = false ) {
 
 		const f = this.fight;
-		const st = f.update( dt, reeling );
-		// the fish thrashes at the surface as each run starts
+		const st = f.update( dt, reeling, { bowing } );
 		const au = this.app.audio;
-		if ( f.surge > 0.6 && ! f._splashed && au && au.fishSplash ) au.fishSplash( this.rod.bobber, 0.3 + 0.5 * Math.min( 1, f.kg / 8 ) );
+		const pos = this.rod.fishMouth?.lengthSq?.() > 1e-4 ? this.rod.fishMouth : this.rod.bobber;
+		const ev = f.event;
+		if ( ev?.telegraph ) {
+
+			this.emitFightSplash( pos, 'churn', f.kg );
+			if ( f.kg >= 8 || FISH[ f.species ]?.legendary ) this.toast( `↑ ${ f.breachLabel || '大鱼准备跃水洗鳃' } · 准备松手压竿！`, 1500 );
+
+		}
+		if ( ev?.launch ) {
+
+			this.emitFightSplash( pos, 'launch', f.kg );
+			if ( au?.fishSplash ) au.fishSplash( pos, 0.52 + 0.48 * Math.min( 1, f.kg / 12 ) );
+
+		}
+		if ( ev?.splashdown ) {
+
+			this.emitFightSplash( pos, 'splashdown', f.kg );
+			if ( au?.fishSplash ) au.fishSplash( pos, 0.65 + 0.45 * Math.min( 1, f.kg / 10 ) );
+
+		}
+		if ( ev?.counterSuccess ) {
+
+			au?.chime?.( 'counter' );
+			this.toast( `★ 压竿泄力成功！${ FISH[ f.species ].name }重摔入水，体力大幅消耗！`, 2000 );
+
+		}
+		// the fish thrashes at the surface as each regular run starts
+		if ( f.surge > 0.6 && ! f._splashed && f.breachPhase === 'none' ) {
+
+			if ( au?.fishSplash ) au.fishSplash( pos, 0.3 + 0.5 * Math.min( 1, f.kg / 8 ) );
+			this.emitFightSplash( pos, 'churn', f.kg );
+
+		}
 		f._splashed = f.surge > 0.6 ? true : f.surge < 0.3 ? false : f._splashed;
 		if ( st === 'fighting' ) return;
 		this.fight = null;
@@ -1556,9 +1691,11 @@ export class Game {
 
 				info.streak = this.catchStreak;
 				info.perfectStrike = !! f.perfectStrike;
+				info.breachSaved = f.breachSaved || 0;
 
 			}
-			if ( au && au.fishSplash ) au.fishSplash( this.rod.bobber, 0.8 );
+			this.emitFightSplash( pos, 'launch', f.kg );
+			if ( au && au.fishSplash ) au.fishSplash( pos, 0.8 );
 			if ( au && au.fishFlop ) au.fishFlop();
 			// the catch card (with a HUD) while the fish hangs on the line; a toast otherwise
 			if ( this.hud ) this.landing = { species: f.species, kg: f.kg, card: info, cardT: 0 };
@@ -1575,6 +1712,7 @@ export class Game {
 		} else if ( st === 'snapped' ) {
 
 			this.catchStreak = 0;
+			this.display?.hide?.();
 			this.toast( '啪！鱼线断了', 2400 );
 			if ( au && au.lineSnap ) au.lineSnap();
 			this.rod.setState( 'idle' );
@@ -1582,6 +1720,7 @@ export class Game {
 		} else {
 
 			this.catchStreak = 0;
+			this.display?.hide?.();
 			this.toast( '鱼脱钩了', 2000 );
 			this.rod.endFight();
 
@@ -1605,6 +1744,7 @@ export class Game {
 		if ( this.fight && ! silent ) this.toast( '鱼跑了', 1400 );
 		this.fight = null;
 		this.bite = null;
+		this.display?.hide?.();
 		if ( this.rod.state !== 'stowed' ) this.rod.setState( this.rod.equipped ? 'idle' : 'stowed' );
 
 	}
