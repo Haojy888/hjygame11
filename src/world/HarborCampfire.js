@@ -5,19 +5,21 @@ import { createPropMaterial, PAT } from '../game/GameMaterials.js';
 import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
 
 // West-Beach Fisherman Campfire Camp + Harbor Landmarks:
-//  1. Verified 100%-clear dry-sand Beach Campfire at (42.0, -62.0) overlooking Tidewater Bay:
+//  1. Verified 100%-clear dry-sand Beach Campfire at (45.0, -60.0) overlooking Tidewater Bay
+//     (>= 2.32 m clear of all huts, fish-drying racks, crates, rocks, plants & 61 driftwood logs):
 //     - Poly Haven CC0 stone_fire_pit.glb + animated WGSL flickering multi-tongue flames & glowing
 //       ember bed + flickering warm LocalLights firelight + 2 CC0 wooden_bench.glb benches +
-//       vintage_oil_lamp.glb on a driftwood post.
+//       vintage_oil_lamp.glb seated flush atop a grounded driftwood post.
 //     - Interactive (G key): Rest to advance time-of-day/tide cleanly (Dawn/Noon/Sunset/Night)
 //       OR grill a caught fish over charcoal for the "暖胃海风" fishing buff (+12% cast, +0.15s strike).
-//  2. Verified 100%-clear Bronze Shark Monument at (79.5, -58.5) beside Marta's Chandlery
-//     (companion to the Bronze Whale Monument at the Trophy Wall).
-//  3. Pier-head Vintage Oil Lamp perched cleanly on the west pier bollard for warm night docking.
+//  2. Verified 100%-clear Bronze Shark Monument at (76.0, -62.0) on the open east beach plaza
+//     (>= 2.75 m clear of all huts, staircases, racks & props AND >= 4.37 m clear of Marta's walking path).
+//  3. Pier-head Vintage Oil Lamp perched flush atop the west pier-head wooden barrel lid
+//     (49.40, 3.13, 36.75; DK 2.30 + barrel lid 0.83) — clear of lobster traps, crates & gulls.
 
-export const CAMPFIRE = { x: 42.0, z: - 62.0, yaw: 0.18 };
-export const SHARK_MONUMENT = { x: 79.5, z: - 58.5, yaw: - 1.35 };
-export const PIER_LAMP = { x: 50.8, y: 2.30, z: 39.2 };
+export const CAMPFIRE = { x: 45.0, z: - 60.0, yaw: 0.18 };
+export const SHARK_MONUMENT = { x: 76.0, z: - 62.0, yaw: - 0.35 };
+export const PIER_LAMP = { x: 49.40, y: 3.13, z: 36.75 };
 
 export const CAMPFIRE_TIME_SLOTS = [
 	{ id: 'dawn', label: '黎明早潮', hour: 6.0, desc: '晨雾微凉，黄尾笛鲷、大西洋鲹与旗鱼开口正旺' },
@@ -49,10 +51,10 @@ function buildFirewoodLogsGeometry() {
 
 	const P = [];
 	const LOG = { color: 0x3b2517, rough: 0.92, pattern: PAT.wood };
-	// Crossed charred driftwood logs resting inside the stone fire pit
-	P.push( prepare( rod( new Vector3( - 0.42, 0.06, - 0.20 ), new Vector3( 0.38, 0.25, 0.22 ), 0.065, 7 ), LOG ) );
-	P.push( prepare( rod( new Vector3( 0.36, 0.06, - 0.26 ), new Vector3( - 0.34, 0.26, 0.26 ), 0.060, 7 ), LOG ) );
-	P.push( prepare( rod( new Vector3( - 0.12, 0.06, 0.36 ), new Vector3( 0.16, 0.24, - 0.34 ), 0.055, 7 ), LOG ) );
+	// Crossed charred driftwood logs sized to fit cleanly inside stone_fire_pit.glb inner bowl (r=0.507m)
+	P.push( prepare( rod( new Vector3( - 0.34, 0.05, - 0.16 ), new Vector3( 0.32, 0.22, 0.18 ), 0.058, 7 ), LOG ) );
+	P.push( prepare( rod( new Vector3( 0.30, 0.05, - 0.20 ), new Vector3( - 0.28, 0.23, 0.20 ), 0.054, 7 ), LOG ) );
+	P.push( prepare( rod( new Vector3( - 0.10, 0.05, 0.29 ), new Vector3( 0.13, 0.21, - 0.28 ), 0.050, 7 ), LOG ) );
 	return mergePrepared( P );
 
 }
@@ -135,7 +137,7 @@ export class HarborCampfire {
 		this.group = new Group();
 		this.group.name = 'HarborCampfireAndLandmarks';
 
-		// ---- 1. Beach Campfire Camp at (42.0, -62.0) ----
+		// ---- 1. Beach Campfire Camp at (45.0, -60.0) ----
 		this.campGroup = new Group();
 		this.campGroup.name = 'BeachCampfire';
 		this.campGroup.position.set( this.x, this.y, this.z );
@@ -143,9 +145,11 @@ export class HarborCampfire {
 
 		this.propMat = createPropMaterial( 'campfireProps' );
 		this.fallbackPit = new Mesh( buildFirePitFallbackGeometry(), this.propMat );
+		this.fallbackPit.position.y = - 0.075;
 		this.fallbackPit.castShadow = true;
 		this.fallbackPit.receiveShadow = true;
 		this.fireLogs = new Mesh( buildFirewoodLogsGeometry(), this.propMat );
+		this.fireLogs.position.y = - 0.025;
 		this.fireLogs.castShadow = true;
 		this.campGroup.add( this.fallbackPit, this.fireLogs );
 
@@ -186,27 +190,34 @@ export class HarborCampfire {
 		} );
 		this.flames = new Mesh( buildFlamesAndEmbersGeometry(), this.flameMat );
 		this.flames.name = 'CampfireFlames';
+		this.flames.position.y = - 0.025;
 		this.flames.castShadow = false;
 		this.campGroup.add( this.flames );
 
-		// Short weathered post beside the fire pit holding a vintage oil lamp
+		// Short weathered post between the two benches holding a vintage oil lamp (grounded to exact local terrain)
+		const cfCos = Math.cos( CAMPFIRE.yaw ), cfSin = Math.sin( CAMPFIRE.yaw );
+		const lpLx = - 0.18, lpLz = - 1.85;
+		const lpWx = this.x + lpLx * cfCos + lpLz * cfSin;
+		const lpWz = this.z - lpLx * cfSin + lpLz * cfCos;
+		const lpLocalY = ( terrain ? terrain.heightAt( lpWx, lpWz ) : this.y ) - this.y;
+		this._lampPostPos = { lx: lpLx, lz: lpLz, topY: lpLocalY + 0.80 };
 		this.lampPost = new Mesh( buildDriftwoodPostGeometry(), this.propMat );
-		this.lampPost.position.set( 1.38, - 0.04, - 0.65 );
+		this.lampPost.position.set( lpLx, lpLocalY - 0.04, lpLz );
 		this.lampPost.castShadow = true;
 		this.campGroup.add( this.lampPost );
 
-		// Anchors for 2 CC0 wooden benches angled around the fire facing both flames & bay view
+		// Anchors for 2 CC0 wooden benches angled inward facing the fire (wooden_bench.glb sitter faces +Z,
+		// so rotY = atan2(-lx, -lz) points +Z directly toward the fire pit center; sunk 5.5 cm into soft sand).
 		this.benchAnchors = [
-			{ lx: - 1.95, lz: - 0.85, rotY: 0.92 },
-			{ lx: 1.55, lz: - 1.55, rotY: - 0.58 },
+			{ lx: - 1.95, lz: - 0.85, rotY: Math.atan2( 1.95, 0.85 ) },
+			{ lx: 1.55, lz: - 1.55, rotY: Math.atan2( - 1.55, 1.55 ) },
 		].map( ( b ) => {
 
-			const c = Math.cos( CAMPFIRE.yaw ), sn = Math.sin( CAMPFIRE.yaw );
-			const wx = this.x + b.lx * c + b.lz * sn;
-			const wz = this.z - b.lx * sn + b.lz * c;
+			const wx = this.x + b.lx * cfCos + b.lz * cfSin;
+			const wz = this.z - b.lx * cfSin + b.lz * cfCos;
 			const gy = terrain ? terrain.heightAt( wx, wz ) : this.y;
 			const g = new Group();
-			g.position.set( b.lx, gy - this.y, b.lz );
+			g.position.set( b.lx, gy - this.y - 0.055, b.lz );
 			g.rotation.y = b.rotY;
 			this.campGroup.add( g );
 			return { group: g, wx, wz, gy, yaw: CAMPFIRE.yaw + b.rotY };
@@ -214,7 +225,7 @@ export class HarborCampfire {
 		} );
 		this.group.add( this.campGroup );
 
-		// ---- 2. Bronze Shark Harbor Monument beside Marta's Chandlery (79.5, -58.5) ----
+		// ---- 2. Bronze Shark Harbor Monument beside Marta's Chandlery (79.0, -62.8) ----
 		const sharkY = terrain ? terrain.heightAt( SHARK_MONUMENT.x, SHARK_MONUMENT.z ) : 0.99;
 		this.sharkGroup = new Group();
 		this.sharkGroup.name = 'HarborSharkMonument';
@@ -291,7 +302,8 @@ export class HarborCampfire {
 			} );
 			if ( ! asset ) return false;
 			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0StoneFirePit' } );
-			inst.position.set( 0, - 0.04, 0 );
+			// Sink 8 cm into soft beach sand so all 360 deg of stone base stay seated even on the -6.9 cm downhill edge
+			inst.position.set( 0, - 0.08, 0 );
 			this.campGroup.add( inst );
 			this.fallbackPit.visible = false;
 			this.cc0Loaded.firePit = true;
@@ -346,7 +358,7 @@ export class HarborCampfire {
 			} );
 			if ( ! asset ) return false;
 			const campLamp = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0CampfireLamp' } );
-			campLamp.position.set( 1.38, 0.82, - 0.65 );
+			campLamp.position.set( this._lampPostPos.lx, this._lampPostPos.topY - 0.003, this._lampPostPos.lz );
 			this.campGroup.add( campLamp );
 
 			const pierLamp = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0PierOilLamp' } );

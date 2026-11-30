@@ -3,14 +3,15 @@ import { Material } from '../engine/render/Material.js';
 import { prepare, mergePrepared, sphere, cylinder, box, mat4 } from './boat/GeoKit.js';
 import { WORLD } from './WorldLayout.js';
 
-// Sculpted coastal seagulls perched along the pier rails & head pilings.
+// Sculpted coastal seagulls perched cleanly atop the pier timber handrails (verified against
+// exact built village_wood handrail heights, clear of all walkway lamp posts & buoy strings).
 // Gently look around while perched; burst into flapping harbor circles when a player rushes
-// close or blasts the boat's marine foghorn, then glide smoothly back to their pilings.
+// close or blasts the boat's marine foghorn, then glide smoothly back to their perches.
 const PERCHES = [
-	{ x: WORLD.pier.x - 1.32, y: WORLD.pier.deckHeight + 0.34, z: - 18.0, yaw: 1.3 },
-	{ x: WORLD.pier.x + 1.32, y: WORLD.pier.deckHeight + 0.34, z: 6.0, yaw: - 1.4 },
-	{ x: WORLD.pier.x - 1.32, y: WORLD.pier.deckHeight + 0.34, z: 24.0, yaw: 0.9 },
-	{ x: WORLD.pier.x - 6.6, y: WORLD.pier.deckHeight + 0.34, z: 36.8, yaw: - 0.5 },
+	{ x: 53.53, y: WORLD.pier.deckHeight + 0.990, z: - 15.20, yaw: 1.3 },
+	{ x: 56.47, y: WORLD.pier.deckHeight + 1.004, z: 2.97, yaw: - 1.4 },
+	{ x: 53.53, y: WORLD.pier.deckHeight + 0.995, z: 15.08, yaw: 0.9 },
+	{ x: 48.30, y: WORLD.pier.deckHeight + 0.995, z: 36.50, yaw: - 0.5 },
 ];
 
 function buildGullBodyGeometry() {
@@ -132,11 +133,11 @@ export class PierBirds {
 					continue;
 
 				}
-				// Fold wings snugly along sides and gently look around
+				// Fold wings sleekly backward along sides & gently look around (wingL=-X, wingR=+X -> sweep toward -Z)
 				b.root.position.copy( b.home );
 				b.root.rotation.set( 0, b.homeYaw + Math.sin( t * 0.8 + b.phase ) * 0.35, 0 );
-				b.wingL.rotation.set( 0.15, 0.92, - 1.15 );
-				b.wingR.rotation.set( 0.15, - 0.92, 1.15 );
+				b.wingL.rotation.set( 0.08, - 1.28, 0.28 );
+				b.wingR.rotation.set( 0.08, 1.28, - 0.28 );
 
 			} else {
 

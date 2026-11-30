@@ -9,13 +9,14 @@ import { FishProps } from './fish/FishProps.js';
 import { FISH, ALL_FISH_IDS, fishLengthCm } from '../game/FishTable.js';
 
 // Harbor 3D Fish Trophy Wall ("港口鱼王标本墙"):
-// - Sits on the open boardwalk edge across from Joe's Fish Stand at (58.6, -71.2, yaw = -1.65).
+// - Sits on the open boardwalk edge across from Joe's Fish Stand at (58.6, -72.6, yaw = -1.65),
+//   verified >= 2.1 m clear of all village posts, boardwalk rails, rocks & driftwood logs.
 // - Weathered timber pavilion + dark cedar backboard + overhanging copper-patina eaves + brass header
 //   + 2 night-glowing brass gallery lamps + 6 oval mahogany trophy plaques.
 // - Dynamically mounts the player's top 6 record / legendary catches from `state.log` using real 3D
 //   FishProps 'live' flared-fin geometry (one GPU instanced batch!).
 
-export const TROPHY_WALL = { x: 58.6, z: - 71.2, yaw: - 1.65 };
+export const TROPHY_WALL = { x: 58.6, z: - 72.6, yaw: - 1.65 };
 
 // Six plaque centers in TrophyWall local space (+Z faces the boardwalk toward Joe's stand).
 export const TROPHY_PLAQUES = [
@@ -238,11 +239,12 @@ export class TrophyWall {
 		this.group.add( this.whalePlinthGroup );
 
 		// Harbor Fish Market Standing Chalkboard anchor on the approach beside Joe's stall
+		// (sunk 4.5 cm into soft sand so all four A-frame wooden feet seat cleanly on the beach slope)
 		const boardW = toWorld( - 2.18, 0.48 );
 		const boardGroundY = terrain ? terrain.heightAt( boardW.x, boardW.z ) : this.y;
 		this.chalkboardAnchor = new Group();
 		this.chalkboardAnchor.name = 'HarborMarketChalkboard';
-		this.chalkboardAnchor.position.set( - 2.18, boardGroundY - this.y, 0.48 );
+		this.chalkboardAnchor.position.set( - 2.18, boardGroundY - this.y - 0.045, 0.48 );
 		this.chalkboardAnchor.rotation.y = 0.26;
 		this.group.add( this.chalkboardAnchor );
 

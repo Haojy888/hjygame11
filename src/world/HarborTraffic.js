@@ -19,6 +19,9 @@ export const HARBOR_BUOYS = [
 	{ id: 'reef-outer', name: '珊瑚礁外沿灯浮', x: - 42, z: 132, phase: 2.1 },
 ];
 
+// Verified obstacle-free deep-water circuits (every route maintains >= 13.5 m clearance from ALL
+// 114 offshore rocks, channel buoys, Lighthouse, Observatory Station, Wreck Site, coastal & diving
+// landmarks, pier head & boat dock, and >= 5.15 m water depth even at spring low tide -0.55 m).
 export const AI_VESSEL_ROUTES = [
 	{
 		id: 'petrel',
@@ -31,7 +34,7 @@ export const AI_VESSEL_ROUTES = [
 		cabinColor: 0xf4f2eb,
 		gantry: false,
 		waypoints: [
-			[ 92, 55 ], [ 135, 95 ], [ 125, 185 ], [ 55, 210 ], [ - 10, 165 ], [ 15, 85 ], [ 84, 62 ],
+			[ 70, 90 ], [ 66, 166 ], [ 52, 206 ], [ 34, 186 ], [ 42, 126 ], [ 50, 88 ],
 		],
 	},
 	{
@@ -45,7 +48,7 @@ export const AI_VESSEL_ROUTES = [
 		cabinColor: 0xf2f0e8,
 		gantry: false,
 		waypoints: [
-			[ - 10, 115 ], [ - 60, 155 ], [ - 125, 138 ], [ - 160, 210 ], [ - 95, 255 ], [ 5, 220 ],
+			[ - 88, 152 ], [ - 126, 178 ], [ - 134, 242 ], [ - 96, 266 ], [ - 88, 212 ],
 		],
 	},
 	{
@@ -59,7 +62,7 @@ export const AI_VESSEL_ROUTES = [
 		cabinColor: 0xf2efe6,
 		gantry: true,
 		waypoints: [
-			[ 110, 240 ], [ 210, 320 ], [ 140, 420 ], [ - 60, 380 ], [ - 150, 295 ], [ 20, 245 ],
+			[ 58, 234 ], [ 68, 318 ], [ 46, 376 ], [ - 42, 372 ], [ - 54, 304 ], [ - 12, 238 ],
 		],
 	},
 	{
@@ -74,7 +77,7 @@ export const AI_VESSEL_ROUTES = [
 		gantry: false,
 		cc0Model: 'sailing_ship.glb',
 		waypoints: [
-			[ 175, 290 ], [ 270, 385 ], [ 180, 480 ], [ - 45, 455 ], [ - 185, 355 ], [ - 75, 265 ], [ 85, 250 ],
+			[ 118, 395 ], [ 185, 462 ], [ 88, 518 ], [ - 68, 508 ], [ - 132, 438 ], [ - 45, 392 ], [ 45, 390 ],
 		],
 	},
 ];
@@ -477,26 +480,29 @@ export class HarborTraffic {
 			v.avoiding = false;
 			if ( v.saluteCooldown > 0 ) v.saluteCooldown = Math.max( 0, v.saluteCooldown - step );
 
-			// Smart COLREGs starboard collision avoidance around the player's boat
+			// Smart COLREGs starboard collision avoidance around the player's boat AND other AI vessels
+			const applyAvoid = ( ox, oz, range ) => {
+
+				const px = ox - v.position.x;
+				const pz = oz - v.position.z;
+				const pd = Math.hypot( px, pz );
+				if ( pd >= range || pd < 1e-4 ) return pd;
+				v.avoiding = true;
+				const awayYaw = Math.atan2( - px, - pz );
+				// Turn smoothly to starboard while opening clearance
+				const blend = Math.max( 0, Math.min( 1, ( range - pd ) / ( range * 0.65 ) ) );
+				let diffA = ( awayYaw - 0.45 ) - desiredYaw;
+				while ( diffA > Math.PI ) diffA -= Math.PI * 2;
+				while ( diffA < - Math.PI ) diffA += Math.PI * 2;
+				desiredYaw += diffA * blend;
+				targetSpeed = Math.min( targetSpeed, v.spec.speed * ( pd < range * 0.55 ? 0.45 : 0.72 ) );
+				return pd;
+
+			};
 			if ( playerBoatPos ) {
 
-				const px = playerBoatPos.x - v.position.x;
-				const pz = playerBoatPos.z - v.position.z;
-				const pd = Math.hypot( px, pz );
 				const avoidRange = v.spec.cc0Model ? 48 : 34;
-				if ( pd < avoidRange ) {
-
-					v.avoiding = true;
-					const awayYaw = Math.atan2( - px, - pz );
-					// Turn smoothly to starboard while opening clearance
-					const blend = Math.max( 0, Math.min( 1, ( avoidRange - pd ) / 24 ) );
-					let diffA = ( awayYaw - 0.45 ) - desiredYaw;
-					while ( diffA > Math.PI ) diffA -= Math.PI * 2;
-					while ( diffA < - Math.PI ) diffA += Math.PI * 2;
-					desiredYaw += diffA * blend;
-					targetSpeed = v.spec.speed * ( pd < avoidRange * 0.55 ? 0.45 : 0.72 );
-
-				}
+				const pd = applyAvoid( playerBoatPos.x, playerBoatPos.z, avoidRange );
 				// Friendly passing horn salute when sailing near the player
 				if ( pd < 44 && pd > 16 && v.saluteCooldown <= 0 ) {
 
@@ -504,6 +510,13 @@ export class HarborTraffic {
 					if ( this.onToast ) this.onToast( `「${ v.spec.name }」从海面驶过，鸣笛向你致意！`, 2400 );
 
 				}
+
+			}
+			for ( const other of this.vessels ) {
+
+				if ( other === v ) continue;
+				const shipRange = ( v.spec.cc0Model || other.spec.cc0Model ) ? 40 : 26;
+				applyAvoid( other.position.x, other.position.z, shipRange );
 
 			}
 

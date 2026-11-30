@@ -21,8 +21,26 @@ import { SunShadows } from '../src/engine/render/Shadows.js';
 import { waterRipples, waterRipplesModule, MAX_RIPPLES } from '../src/ocean/WaterRipples.js';
 import { HarborTraffic, AI_VESSEL_ROUTES, HARBOR_BUOYS } from '../src/world/HarborTraffic.js';
 import { TrophyWall, TROPHY_WALL, TROPHY_PLAQUES } from '../src/world/TrophyWall.js';
-import { HarborCampfire, CAMPFIRE, CAMPFIRE_TIME_SLOTS } from '../src/world/HarborCampfire.js';
+import { HarborCampfire, CAMPFIRE, SHARK_MONUMENT, PIER_LAMP, CAMPFIRE_TIME_SLOTS } from '../src/world/HarborCampfire.js';
 import { DriftBottleWorld } from '../src/world/DriftBottleWorld.js';
+import { PierBirds } from '../src/world/PierBirds.js';
+import { TerrainData } from '../src/world/TerrainData.js';
+import { Colliders } from '../src/world/Colliders.js';
+import { Village } from '../src/world/Village.js';
+import { Rocks } from '../src/world/Rocks.js';
+import { Debris } from '../src/world/Debris.js';
+import { WORLD } from '../src/world/WorldLayout.js';
+import { BoatModel } from '../src/world/BoatModel.js';
+import { OffshoreBoatModel } from '../src/world/OffshoreBoatModel.js';
+import { defaultBoatCustomization } from '../src/game/BoatCustomization.js';
+import { defaultUpgrades } from '../src/game/Gear.js';
+import { NPC_NAV_NODES, NPC_NAV_GRAPH } from '../src/game/NpcRoutine.js';
+import { LIGHTHOUSE, COASTAL_SITES } from '../src/game/ExplorationLandmarks.js';
+import { WRECK_SITE } from '../src/game/Expedition.js';
+import { STATION, BUOY, RESTORATION_SITES } from '../src/game/Voyage.js';
+import { SECRET_SITES } from '../src/game/Secrets.js';
+import { STAND } from '../src/game/FishStand.js';
+import { CHANDLERY } from '../src/game/Chandlery.js';
 import { getMarketReport, marketPriceFor, marketBadgeText } from '../src/game/MarketEconomy.js';
 import { GameState } from '../src/game/GameState.js';
 import { GameHUD } from '../src/game/GameHUD.js';
@@ -325,6 +343,200 @@ const sailMarkers = locs.filter( ( l ) => l.icon === '帆' );
 assert.equal( sailMarkers.length, 4, 'WorldMap tracks all 4 autonomous AI vessels 帆' );
 assert.equal( locationGroup( sailMarkers[ 0 ] ), 'explore' );
 
+// ---------------------------------------------------------------------------
+// 7. Full-World Anti-Clipping & Grounding Regression Suite (real Village + Rocks + Debris + Boats + NPCs)
+const worldScene = new Scene();
+const td = new TerrainData();
+td.data = td;
+td.gpu = { module: { code: '' }, sunModulationModule: { code: '' } };
+const worldColliders = new Colliders();
+const village = new Village( { scene: worldScene, terrain: td, colliders: worldColliders } );
+const rocks = new Rocks( { scene: worldScene, terrain: td, colliders: worldColliders, village } );
+new Debris( { scene: worldScene, terrain: td, village, vegetation: null, rocks, colliders: worldColliders } );
+// Register FishStand & Chandlery solid boxes matching runtime stalls
+worldColliders.addBox( new Vector3( STAND.x, td.heightAt( STAND.x, STAND.z ) + 1.2, STAND.z ), new Vector3( 1.45, 1.2, 0.95 ), STAND.yaw, { tag: 'fishStand' } );
+worldColliders.addBox( new Vector3( CHANDLERY.x, td.heightAt( CHANDLERY.x, CHANDLERY.z ) + 0.45, CHANDLERY.z ), new Vector3( 1.0, 0.45, 0.4 ), CHANDLERY.yaw, { tag: 'chandlery' } );
+
+const obbDist2D = ( bx, px, pz ) => {
+
+	const dx = px - bx.center.x, dz = pz - bx.center.z;
+	const lx = Math.abs( dx * bx.cos - dz * bx.sin );
+	const lz = Math.abs( dx * bx.sin + dz * bx.cos );
+	const ox = Math.max( 0, lx - bx.half.x ), oz = Math.max( 0, lz - bx.half.z );
+	return ( ox > 0 || oz > 0 ) ? Math.hypot( ox, oz ) : - Math.min( bx.half.x - lx, bx.half.z - lz );
+
+};
+const minWorldClear = ( x, z, r = 0, ignoreTags = [], includeWalkable = false ) => {
+
+	let minCl = Infinity, worst = '';
+	for ( const cy of worldColliders.cylinders ) {
+
+		if ( cy.yMax < 0.1 || ignoreTags.includes( cy.tag ) ) continue;
+		const cl = Math.hypot( x - cy.x, z - cy.z ) - cy.radius - r;
+		if ( cl < minCl ) { minCl = cl; worst = `CYL:${ cy.tag }(${ cy.x.toFixed( 1 ) },${ cy.z.toFixed( 1 ) })`; }
+
+	}
+	for ( const bx of worldColliders.boxes ) {
+
+		if ( ignoreTags.includes( bx.tag ) ) continue;
+		if ( ! includeWalkable && ( bx.walkable || ! bx.solid ) ) continue;
+		const cl = obbDist2D( bx, x, z ) - r;
+		if ( cl < minCl ) { minCl = cl; worst = `BOX:${ bx.tag }(${ bx.center.x.toFixed( 1 ) },${ bx.center.z.toFixed( 1 ) })`; }
+
+	}
+	return { minCl, worst };
+
+};
+
+// 7a. Harbor landmarks clear of EVERY village building, stair, porch, post, rack, crate, rock & 61 driftwood logs
+const twC = Math.cos( TROPHY_WALL.yaw ), twS = Math.sin( TROPHY_WALL.yaw );
+const twToW = ( lx, lz ) => ( { x: TROPHY_WALL.x + lx * twC + lz * twS, z: TROPHY_WALL.z - lx * twS + lz * twC } );
+const cfC = Math.cos( CAMPFIRE.yaw ), cfS = Math.sin( CAMPFIRE.yaw );
+const cfToW = ( lx, lz ) => ( { x: CAMPFIRE.x + lx * cfC + lz * cfS, z: CAMPFIRE.z - lx * cfS + lz * cfC } );
+const landmarkChecks = [
+	{ name: 'TrophyWall', x: TROPHY_WALL.x, z: TROPHY_WALL.z, r: 0.9, minReq: 1.4, ignore: [ 'boardwalk' ] },
+	{ name: 'WhaleMonument', ...twToW( 2.72, 0.15 ), r: 0.72, minReq: 1.3, ignore: [ 'boardwalk' ] },
+	{ name: 'MarketBoard', ...twToW( - 2.18, 0.48 ), r: 0.45, minReq: 1.2, ignore: [ 'boardwalk' ] },
+	{ name: 'CampfirePit', x: CAMPFIRE.x, z: CAMPFIRE.z, r: 0.90, minReq: 2.0, ignore: [] },
+	{ name: 'CampBench1', ...cfToW( - 1.95, - 0.85 ), r: 0.65, minReq: 2.0, ignore: [] },
+	{ name: 'CampBench2', ...cfToW( 1.55, - 1.55 ), r: 0.65, minReq: 2.0, ignore: [] },
+	{ name: 'CampLampPost', ...cfToW( - 0.18, - 1.85 ), r: 0.25, minReq: 2.0, ignore: [] },
+	{ name: 'SharkMonument', x: SHARK_MONUMENT.x, z: SHARK_MONUMENT.z, r: 0.72, minReq: 2.5, ignore: [] },
+];
+for ( const lm of landmarkChecks ) {
+
+	const res = minWorldClear( lm.x, lm.z, lm.r, [ 'pierDeck', ...lm.ignore ], true );
+	assert.ok( res.minCl >= lm.minReq, `${ lm.name } clear of all village/stair/rock/driftwood obstacles (got ${ res.minCl.toFixed( 2 ) }m vs ${ res.worst })` );
+
+}
+
+// 7b. Pier-head oil lamp sits flush on barrel lid (y = 3.13) and well clear of lobster traps & crates
+assert.equal( PIER_LAMP.y, 3.13, 'PIER_LAMP rests flush on west pier-head barrel lid (DK 2.30 + 0.83)' );
+const pierLampClear = minWorldClear( PIER_LAMP.x, PIER_LAMP.z, 0.1, [ 'barrel', 'pierCap', 'pierRail' ] );
+assert.ok( pierLampClear.minCl >= 0.85, `PIER_LAMP clear of pier traps/crates/piles (got ${ pierLampClear.minCl.toFixed( 2 ) }m vs ${ pierLampClear.worst })` );
+
+// 7c. All 4 PierBirds perch directly on built village_wood pier handrails (within 5 mm!)
+const pierBirds = new PierBirds( { scene: worldScene } );
+const woodMesh = village.meshes.find( ( m ) => m.name === 'village_wood' );
+const woodPos = woodMesh.geometry.attributes.position;
+for ( const b of pierBirds.birds ) {
+
+	let railTopY = - Infinity;
+	for ( let i = 0; i < woodPos.count; i ++ ) {
+
+		const vx = woodPos.getX( i ), vy = woodPos.getY( i ), vz = woodPos.getZ( i );
+		if ( Math.abs( vx - b.home.x ) < 0.14 && Math.abs( vz - b.home.z ) < 1.6 && vy > 2.8 && vy < 3.6 && vy > railTopY ) railTopY = vy;
+
+	}
+	assert.ok( Math.abs( b.home.y - railTopY ) < 0.006, `PierGull at (${ b.home.x }, ${ b.home.z }) sits flush on handrail (y=${ b.home.y.toFixed( 3 ) } vs rail=${ railTopY.toFixed( 3 ) })` );
+
+}
+
+// 7d. All 4 AI vessel routes clear ALL offshore rocks, buoys, Lighthouse, Station, Wreck, coastal/diving sites & shallow seabed
+const offshoreRocks = worldColliders.cylinders.filter( ( c ) => c.tag === 'rock' && c.z > 10 );
+const seaObstacles = [
+	...offshoreRocks.map( ( rk ) => ( { name: `rock(${ rk.x.toFixed( 0 ) },${ rk.z.toFixed( 0 ) })`, x: rk.x, z: rk.z, r: rk.radius } ) ),
+	...HARBOR_BUOYS.map( ( b ) => ( { name: `buoy:${ b.id }`, x: b.x, z: b.z, r: 2.5 } ) ),
+	{ name: 'StationBuoy', x: BUOY.x, z: BUOY.z, r: 4 },
+	...Object.values( COASTAL_SITES || {} ).filter( ( s ) => Number.isFinite( s.x ) ).map( ( s ) => ( { name: `coastal:${ s.name }`, x: s.x, z: s.z, r: 10 } ) ),
+	...SECRET_SITES.filter( ( s ) => s.z > 20 ).map( ( s ) => ( { name: `secret:${ s.id }`, x: s.x, z: s.z, r: 12 } ) ),
+	...RESTORATION_SITES.map( ( s ) => ( { name: `restore:${ s.id }`, x: s.x, z: s.z, r: 8 } ) ),
+	{ name: 'Lighthouse', x: LIGHTHOUSE.x, z: LIGHTHOUSE.z, r: 24 },
+	{ name: 'Station', x: STATION.x, z: STATION.z, r: 24 },
+	{ name: 'PierHead', x: WORLD.pier.x, z: 36.5, r: 15 },
+	{ name: 'BoatDock', x: WORLD.boatDock.position.x, z: WORLD.boatDock.position.z, r: 12 },
+	{ name: 'WreckSite', x: WRECK_SITE.x, z: WRECK_SITE.z, r: 20 },
+];
+for ( const rt of AI_VESSEL_ROUTES ) {
+
+	const hullR = rt.cc0Model ? 10.0 : ( rt.scale > 1.1 ? 6.0 : 4.5 );
+	for ( let i = 0; i < rt.waypoints.length; i ++ ) {
+
+		const a = rt.waypoints[ i ], b = rt.waypoints[ ( i + 1 ) % rt.waypoints.length ];
+		const steps = Math.max( 10, Math.ceil( Math.hypot( b[ 0 ] - a[ 0 ], b[ 1 ] - a[ 1 ] ) / 2 ) );
+		for ( let s = 0; s <= steps; s ++ ) {
+
+			const x = a[ 0 ] + ( b[ 0 ] - a[ 0 ] ) * ( s / steps ), z = a[ 1 ] + ( b[ 1 ] - a[ 1 ] ) * ( s / steps );
+			const lowTideDepth = - 0.55 - td.heightAt( x, z );
+			assert.ok( lowTideDepth >= 4.5, `AI route ${ rt.id } stays in deep water at (${ x.toFixed( 0 ) },${ z.toFixed( 0 ) }) (depth=${ lowTideDepth.toFixed( 2 ) }m)` );
+			for ( const ob of seaObstacles ) {
+
+				const cl = Math.hypot( x - ob.x, z - ob.z ) - ob.r - hullR;
+				assert.ok( cl >= 12.0, `AI route ${ rt.id } clears ${ ob.name } (cl=${ cl.toFixed( 1 ) }m)` );
+
+			}
+
+		}
+
+	}
+
+}
+// Vessel-to-vessel COLREGs starboard avoidance engages when two AI boats approach < 26 m
+const shipAvoidTest = new HarborTraffic( { scene: new Scene() } );
+shipAvoidTest.vessels[ 1 ].position.copy( shipAvoidTest.vessels[ 0 ].position ).add( new Vector3( 14, 0, 8 ) );
+shipAvoidTest.update( 0.05, { seaLevel: 0 } );
+assert.equal( shipAvoidTest.vessels[ 0 ].avoiding, true, 'AI vessel engages vessel-to-vessel COLREGs avoidance near another AI vessel' );
+assert.equal( shipAvoidTest.vessels[ 1 ].avoiding, true, 'Both approaching AI vessels steer clear of each other' );
+
+// 7e. All exterior NPC pedestrian edges clear every village obstacle & new harbor landmark
+worldColliders.addBox( new Vector3( TROPHY_WALL.x, 3, TROPHY_WALL.z ), new Vector3( 1.68, 1.32, 0.42 ), TROPHY_WALL.yaw, { tag: 'trophyWall' } );
+const whaleW = twToW( 2.72, 0.15 );
+worldColliders.addBox( new Vector3( whaleW.x, 3, whaleW.z ), new Vector3( 0.65, 0.85, 0.78 ), TROPHY_WALL.yaw + 0.25, { tag: 'harborWhaleMonument' } );
+const boardW = twToW( - 2.18, 0.48 );
+worldColliders.addBox( new Vector3( boardW.x, 3, boardW.z ), new Vector3( 0.48, 0.65, 0.42 ), TROPHY_WALL.yaw + 0.32, { tag: 'harborMarketBoard' } );
+worldColliders.addBox( new Vector3( CAMPFIRE.x, 2, CAMPFIRE.z ), new Vector3( 0.85, 0.35, 0.85 ), CAMPFIRE.yaw, { tag: 'campfirePit' } );
+worldColliders.addBox( new Vector3( SHARK_MONUMENT.x, 2, SHARK_MONUMENT.z ), new Vector3( 0.60, 0.80, 0.68 ), SHARK_MONUMENT.yaw, { tag: 'harborSharkMonument' } );
+const checkedEdges = new Set();
+for ( const [ a, nbrs ] of Object.entries( NPC_NAV_GRAPH ) ) {
+
+	for ( const b of nbrs ) {
+
+		const key = [ a, b ].sort().join( '--' );
+		if ( checkedEdges.has( key ) ) continue;
+		checkedEdges.add( key );
+		if ( NPC_NAV_NODES[ a ].atStall || NPC_NAV_NODES[ b ].atStall ) continue;
+		const A = NPC_NAV_NODES[ a ], B = NPC_NAV_NODES[ b ];
+		const steps = Math.max( 10, Math.ceil( Math.hypot( B.x - A.x, B.z - A.z ) / 0.35 ) );
+		for ( let s = 0; s <= steps; s ++ ) {
+
+			const x = A.x + ( B.x - A.x ) * ( s / steps ), z = A.z + ( B.z - A.z ) * ( s / steps );
+			const cl = minWorldClear( x, z, 0, [ 'pile', 'pierRail', 'pierCap', 'pierArch' ] );
+			assert.ok( cl.minCl >= 0.48, `NPC edge ${ a }->${ b } clears ${ cl.worst } (got ${ cl.minCl.toFixed( 2 ) }m)` );
+
+		}
+
+	}
+
+}
+
+// 7f. BoatOutfitting fishHold cooler clears ALL deck traps, baitBarrel, hauler, baitTote & coiled pot warp on BOTH hulls
+for ( const BoatCls of [ BoatModel, OffshoreBoatModel ] ) {
+
+	const boat = new BoatCls();
+	boat.applyCustomization( defaultBoatCustomization( boat.profileId ), { ...defaultUpgrades(), hold: 1 } );
+	const holdGeo = boat.outfitting.parts.fishHold.geometry;
+	holdGeo.computeBoundingBox();
+	const hb = holdGeo.boundingBox;
+	const sx = boat.visualScale?.x ?? 1, sz = boat.visualScale?.z ?? 1;
+	const deckObstacles = [
+		...boat.colliders.filter( ( c ) => ! [ 'deck', 'roof', 'bulwark', 'transom', 'houseWall' ].includes( c.tag ) ),
+		// Non-collided visual deck gear (DeckGear.js bait tote & yellow pot warp coil)
+		{ tag: 'baitTote', center: new Vector3( - 0.72 * sx, 0.53, - 1.45 * sz ), half: new Vector3( 0.30 * sx, 0.18, 0.19 * sz ) },
+		{ tag: 'potWarpCoil', center: new Vector3( - 0.50 * sx, 0.42, - 2.15 * sz ), half: new Vector3( 0.22 * sx, 0.08, 0.22 * sz ) },
+	];
+	for ( const c of deckObstacles ) {
+
+		const ox = Math.min( hb.max.x, c.center.x + c.half.x ) - Math.max( hb.min.x, c.center.x - c.half.x );
+		const oy = Math.min( hb.max.y, c.center.y + c.half.y ) - Math.max( hb.min.y, c.center.y - c.half.y );
+		const oz = Math.min( hb.max.z, c.center.z + c.half.z ) - Math.max( hb.min.z, c.center.z - c.half.z );
+		const touching = ox > - 0.06 && oy > - 0.05 && oz > - 0.06;
+		assert.equal( touching, false, `${ boat.profileId } fishHold clears deck ${ c.tag } with >= 6 cm margin (ox=${ ox.toFixed( 3 ) }, oz=${ oz.toFixed( 3 ) })` );
+
+	}
+	boat.dispose();
+
+}
+
 assert.deepEqual( errors, [], `zero WebGPU validation errors (got: ${ errors.join( '; ' ) })` );
-console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, 0 GPU errors)` );
+console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, full-world anti-clipping 100% PASS, 0 GPU errors)` );
 process.exit( 0 );

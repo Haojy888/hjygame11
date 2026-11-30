@@ -172,16 +172,18 @@ export class BoatOutfitting {
 
 		}, { material: boat.materials.glow, shadow: false } );
 
-		// Fish-hold cooler upgrade: insulated marine ice chest on the clear port cockpit bay.
+		// Fish-hold cooler upgrade: compact 65-qt marine ice chest in the open port cockpit bay
+		// (clear of aft yellow trap and forward blue bait barrel by >= 8.8 cm on Coastal / 28 cm on Offshore,
+		// and completely across the deck from the starboard bait tote & coiled pot warp).
 		add( 'fishHold', put => {
 
-			const x = 0.72 * sx, y = L.deckY, z = - 1.40 * sz;
-			put( roundedBox( 0.40, 0.36, 0.54, 0.028, 1 ).translate( x, y + 0.19, z ), { color: 0xf1f3f2, rough: 0.38 } );
-			put( roundedBox( 0.42, 0.068, 0.56, 0.02, 1 ).translate( x, y + 0.395, z ), { color: 0x1b4d67, rough: 0.42 } );
-			put( roundedBox( 0.36, 0.028, 0.49, 0.012, 1 ).translate( x, y + 0.438, z ), { color: 0xdce4e6, rough: 0.72 } );
-			// Inboard stainless lid latches and fore/aft side rope carry handles.
-			for ( const dz of [ - 0.14, 0.14 ] ) put( box( 0.018, 0.052, 0.032 ).translate( x - 0.21, y + 0.365, z + dz ), STEEL );
-			for ( const dz of [ - 0.28, 0.28 ] ) put( torus( 0.034, 0.008, 6, 12 ).rotateY( Math.PI / 2 ).translate( x, y + 0.29, z + dz ), { color: 0x252b30, rough: 0.75 } );
+			const x = 0.74 * sx, y = L.deckY, z = - 1.395 * sz;
+			put( roundedBox( 0.40, 0.36, 0.44, 0.024, 1 ).translate( x, y + 0.19, z ), { color: 0xf1f3f2, rough: 0.38 } );
+			put( roundedBox( 0.42, 0.064, 0.46, 0.018, 1 ).translate( x, y + 0.392, z ), { color: 0x1b4d67, rough: 0.42 } );
+			put( roundedBox( 0.36, 0.026, 0.40, 0.010, 1 ).translate( x, y + 0.434, z ), { color: 0xdce4e6, rough: 0.72 } );
+			// Inboard (-X) stainless lid latches and fore/aft compact side rope carry handles.
+			for ( const dz of [ - 0.12, 0.12 ] ) put( box( 0.018, 0.052, 0.030 ).translate( x - 0.21, y + 0.362, z + dz ), STEEL );
+			for ( const dz of [ - 0.225, 0.225 ] ) put( torus( 0.022, 0.007, 6, 12 ).rotateY( Math.PI / 2 ).translate( x, y + 0.29, z + dz ), { color: 0x252b30, rough: 0.75 } );
 
 		} );
 
