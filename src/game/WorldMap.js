@@ -192,6 +192,21 @@ export function mapLocations( game ) {
 		id: 'secret-' + site.id, icon: '✧', label: site.name + ( game.state.secrets.found.includes( site.id ) ? ' · 已记录' : ' · 环境见闻' ),
 		...game.secrets.point( site.id ), underwater: site.id === 'storm', hint: game.secrets.hint( site.id ), color: '#b3e1c5',
 	} );
+	if ( game.app?.sardineStorm ) {
+
+		const ss = game.app.sardineStorm;
+		entries.push( {
+			id: 'sardineStorm',
+			icon: '漩',
+			label: '沙丁鱼风暴 · 沸腾饵球',
+			x: ss.center.x,
+			z: ss.center.z,
+			underwater: false,
+			color: '#a8ecff',
+			hint: '2,048 条 GPU 沙丁鱼群正在海湾盘旋，上方有俯冲海鸟指引 · 开船穿过或下潜可劈开鱼球，抛竿入内享「沙丁鱼风暴」咬钩与掠食大鱼加成',
+		} );
+
+	}
 	if ( game.tideSystem ) {
 
 		const ts = game.tideSystem.state;

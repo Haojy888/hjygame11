@@ -40,6 +40,7 @@ import { Rocks } from './world/Rocks.js';
 import { Debris } from './world/Debris.js';
 import { Wildlife } from './world/wildlife/Wildlife.js';
 import { Whale } from './world/marine/Whale.js';
+import { SardineStorm } from './world/SardineStorm.js';
 
 import { OceanFFT } from './ocean/OceanFFT.js';
 import { WaterSurface } from './ocean/WaterSurface.js';
@@ -322,6 +323,8 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		// background after entering the world (saving ~20 MB from the initial boot screen); ?bench /
 		// ?fullPrecompile waits for it upfront so automated shots remain deterministic.
 		this.whale = new Whale( { scene, terrain: this.terrainData, query: this.query, spray: this.spray } );
+		// WebGPU Compute Shader 2,048-fish Sardine Storm baitball + plunging seabirds in open bay
+		this.sardineStorm = new SardineStorm( { scene, terrain: this.terrainData, spray: this.spray, whaleWater: this.whale.water } );
 		const fullBoot = qs.has( 'bench' ) || qs.has( 'fullPrecompile' );
 		const whaleReady = fullBoot ? this.loadWhale() : null;
 
@@ -852,6 +855,16 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		if ( this.shoreSim ) this.shoreSim.update();
 		this.underwaterLighting.update( this.camera );
 		this.breakers.update( this.camera );
+		const lurePos = this.game?.rod?.state === 'fighting' ? this.game.rod.fishMouth
+			: this.game?.rod?.state === 'floating' ? this.game.rod.bobber : null;
+		this.sardineStorm?.update( dt, {
+			camera: this.camera,
+			seaLevel: G.seaLevel.value,
+			boatPos: this.boatCtl?.position || null,
+			diverPos: ! this.freeCam && this.player?.mode === 'swim' ? this.player.position : null,
+			lurePos,
+			audio: this.audio,
+		} );
 		this.spray.update();
 		if ( this.clouds ) this.clouds.update( dt, this.camera );
 		this.environment.update( dt );

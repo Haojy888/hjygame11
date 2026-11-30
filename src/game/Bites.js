@@ -166,6 +166,15 @@ export function fishingConditions( options = null ) {
 		legendaryMul *= 3.2;
 		tags.push( '巨影海域' );
 
+	} else if ( hotspot === 'baitball' ) {
+
+		rareMul *= 1.45;
+		predatorMul *= 1.85;
+		delayMul *= 0.68;
+		weightExp -= 0.2;
+		legendaryMul *= 2.0;
+		tags.push( '沙丁鱼风暴' );
+
 	} else if ( hotspot === 'shoal' ) {
 
 		rareMul *= 1.2;

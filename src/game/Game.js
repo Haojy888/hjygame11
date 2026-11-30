@@ -1355,6 +1355,7 @@ export class Game {
 				if ( Math.hypot( p.x - sh.x, p.z - sh.z ) <= 65 ) hotspot = 'shoal';
 
 			}
+			if ( ! hotspot && this.app?.sardineStorm?.isHotspotAt?.( p ) ) hotspot = 'baitball';
 
 		}
 		const ts = this.tideSystem?.state;
@@ -1421,6 +1422,11 @@ export class Game {
 
 		const habitat = this.habitat();
 		if ( ! this.checkFishingAccess( habitat ) ) return;
+		if ( this.app?.sardineStorm?.isHotspotAt?.( this.rod.bobber ) ) {
+
+			this.toast( '★ 抛入沙丁鱼风暴饵球！掠食鱼群狂躁聚集，咬钩与大鱼概率大幅提升！', 2800 );
+
+		}
 		const seaLevel = this.tideSystem?.tide ?? this.secrets?.tide ?? 0;
 		const groundY = this.app?.terrainData?.heightAt?.( this.rod.bobber.x, this.rod.bobber.z ) ?? - 3;
 		this.bite = new FishAI( {
