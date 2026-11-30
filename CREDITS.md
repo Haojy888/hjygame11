@@ -42,6 +42,10 @@
 - `bronze_whale_statue.glb`：Bronze Whale Statue（港口青铜巨鲸纪念雕塑）
 - `drift_bottle.glb`：Wine Bottles 01（提取单只写实玻璃酒瓶用于海面 8 只漂流瓶）
 - `sailing_ship.glb`：Dutch Ship Medium（远海自主巡航双桅木帆船「信风号」）
+- `stone_fire_pit.glb`：Stone Fire Pit（西滩渔夫篝火营地石砌火塘）
+- `wooden_bench.glb`：Painted Wooden Bench（篝火旁海滩长椅）
+- `vintage_oil_lamp.glb`：Vintage Oil Lamp（篝火桩顶与码头尽头防风油灯）
+- `bronze_shark_statue.glb`：Bronze Shark Statue（玛尔塔船具店旁港口青铜鲨鱼纪念雕塑）
 
 模型通过 `tools/props/` 简化，纹理也经过缩小。原版招牌使用了 [Permanent Marker](https://fonts.google.com/specimen/Permanent+Marker)（Apache 2.0）、[Cabin Sketch](https://fonts.google.com/specimen/Cabin+Sketch)（SIL OFL 1.1）及 [Oswald](https://fonts.google.com/specimen/Oswald)（SIL OFL 1.1）字体；字体文件及其许可证位于 `tools/props/fonts/`。本地中文版招牌图集由 `tools/props/build-signs-zh.ps1` 使用系统中文字体重绘。详见 [`public/models/props/CREDITS.md`](public/models/props/CREDITS.md)。
 

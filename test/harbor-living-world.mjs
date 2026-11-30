@@ -21,6 +21,7 @@ import { SunShadows } from '../src/engine/render/Shadows.js';
 import { waterRipples, waterRipplesModule, MAX_RIPPLES } from '../src/ocean/WaterRipples.js';
 import { HarborTraffic, AI_VESSEL_ROUTES, HARBOR_BUOYS } from '../src/world/HarborTraffic.js';
 import { TrophyWall, TROPHY_WALL, TROPHY_PLAQUES } from '../src/world/TrophyWall.js';
+import { HarborCampfire, CAMPFIRE, CAMPFIRE_TIME_SLOTS } from '../src/world/HarborCampfire.js';
 import { DriftBottleWorld } from '../src/world/DriftBottleWorld.js';
 import { getMarketReport, marketPriceFor, marketBadgeText } from '../src/game/MarketEconomy.js';
 import { GameState } from '../src/game/GameState.js';
@@ -210,6 +211,26 @@ const gruntSlot = trophyWall.slotBySpecies.grunt;
 assert.ok( trophyWall.props.batch.data[ gruntSlot * 16 + 1 ] < - 1000, '7th species stays parked below ground' );
 assert.equal( trophyWall.inRange( new Vector3( TROPHY_WALL.x - 1.8, 2.0, TROPHY_WALL.z ) ), true );
 assert.equal( trophyWall.inRange( new Vector3( 0, 2.0, 0 ) ), false );
+trophyWall.updateMarketBoard( stormMidday );
+assert.equal( trophyWall.marketSign.lastKey, stormMidday.key, 'diegetic market chalkboard tracks current report key' );
+
+// 5b. Beach Fisherman Campfire + 4 more CC0 GLBs (stone_fire_pit, wooden_bench, vintage_oil_lamp, bronze_shark_statue)
+const addedLights = [];
+const campfire = new HarborCampfire( {
+	scene,
+	terrain: { heightAt: () => 1.34 },
+	colliders: { addBox() {} },
+	localLights: { add( l ) { addedLights.push( l ); } },
+} );
+await campfire.ready;
+assert.equal( campfire.cc0Loaded.firePit, true, 'CC0 stone_fire_pit.glb loaded' );
+assert.equal( campfire.cc0Loaded.benches, true, 'CC0 wooden_bench.glb loaded' );
+assert.equal( campfire.cc0Loaded.oilLamps, true, 'CC0 vintage_oil_lamp.glb loaded' );
+assert.equal( campfire.cc0Loaded.sharkStatue, true, 'CC0 bronze_shark_statue.glb loaded' );
+assert.equal( addedLights.length, 2, 'Campfire and pier oil lamp register flickering LocalLights' );
+assert.equal( campfire.inRange( new Vector3( CAMPFIRE.x + 1.5, 1.34, CAMPFIRE.z ) ), true );
+assert.equal( campfire.inRange( new Vector3( 0, 1.34, 0 ) ), false );
+assert.equal( CAMPFIRE_TIME_SLOTS.length, 4 );
 
 // Render ALL 6 CC0 PBR .glb models + HarborTraffic + TrophyWall + DriftBottles on real WebGPU!
 const cam = new PerspectiveCamera( 60, 16 / 9, 0.1, 1000 );
@@ -264,6 +285,8 @@ const mockGame = {
 	state: trophyState,
 	hour: 13,
 	trophyWall,
+	campfire,
+	mealBuff: { remaining: 600, fishName: '黑鳍金枪鱼' },
 	marketReport: () => stormMidday,
 	app: {
 		player: { position: new Vector3( 54, 2, - 72 ) },
@@ -286,14 +309,22 @@ hudStub.renderTrophyWall();
 assert.ok( standEl.innerHTML.includes( '大西洋蓝枪鱼' ), 'Trophy wall HUD lists mounted legendary #1 trophy' );
 assert.ok( standEl.innerHTML.includes( '54.00 kg' ), 'Trophy wall HUD displays personal record weight' );
 
+hudStub.vendor = { name: '海滩渔夫篝火营地', kind: 'campfire' };
+hudStub.renderCampfire();
+assert.ok( standEl.innerHTML.includes( '黎明早潮' ) && standEl.innerHTML.includes( '深夜蓝眼泪' ), 'Campfire HUD lists all time-advance slots' );
+assert.ok( standEl.innerHTML.includes( '暖胃海风' ), 'Campfire HUD displays active grilled-fish buff' );
+
 const locs = mapLocations( mockGame );
 const twMarker = locs.find( ( l ) => l.id === 'trophyWall' );
 assert.ok( twMarker && twMarker.icon === '榜', 'WorldMap exposes Trophy Wall marker 榜' );
 assert.equal( locationGroup( twMarker ), 'harbor' );
+const cfMarker = locs.find( ( l ) => l.id === 'campfire' );
+assert.ok( cfMarker && cfMarker.icon === '火', 'WorldMap exposes Campfire marker 火' );
+assert.equal( locationGroup( cfMarker ), 'harbor' );
 const sailMarkers = locs.filter( ( l ) => l.icon === '帆' );
 assert.equal( sailMarkers.length, 4, 'WorldMap tracks all 4 autonomous AI vessels 帆' );
 assert.equal( locationGroup( sailMarkers[ 0 ] ), 'explore' );
 
 assert.deepEqual( errors, [], `zero WebGPU validation errors (got: ${ errors.join( '; ' ) })` );
-console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 6/6 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys, storm tuna +55%, 6/6 3D trophies mounted, 0 GPU errors)` );
+console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, 0 GPU errors)` );
 process.exit( 0 );

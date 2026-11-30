@@ -18,6 +18,7 @@ import { DRIFT_BOTTLES, DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
 import { TIDAL_FORAGE_SITES } from './TideSystem.js';
 import { getMarketReport, marketPriceFor, marketBadgeText } from './MarketEconomy.js';
 import { TROPHY_PLAQUES } from '../world/TrophyWall.js';
+import { CAMPFIRE_TIME_SLOTS } from '../world/HarborCampfire.js';
 
 function secretsStatusText( game ) {
 
@@ -531,6 +532,7 @@ export class GameHUD {
 			if ( this.vendor?.kind === 'shop' ) this.renderShop();
 			else if ( this.vendor?.kind === 'elder' ) this.renderElder();
 			else if ( this.vendor?.kind === 'trophy' ) this.renderTrophyWall();
+			else if ( this.vendor?.kind === 'campfire' ) this.renderCampfire();
 			else this.renderStand();
 
 		}
@@ -1467,6 +1469,7 @@ export class GameHUD {
 		if ( vendor.kind === 'shop' ) this.renderShop();
 		else if ( vendor.kind === 'elder' ) this.renderElder();
 		else if ( vendor.kind === 'trophy' ) this.renderTrophyWall();
+		else if ( vendor.kind === 'campfire' ) this.renderCampfire();
 		else this.renderStand();
 		this.stand.classList.add( 'is-open' );
 		releaseMouse( this.game.app?.input );
@@ -1725,6 +1728,52 @@ GameHUD.prototype.renderTrophyWall = function () {
 		<div class="gm-list" data-trophy-list>${ cards.join( '' ) }</div>
 		<div class="gm-foot"><span class="gm-sub">夜晚走近可欣赏黄铜画廊灯下的鱼王标本</span><button class="gm-btn is-ghost" data-close>关闭 (G)</button></div>`;
 	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
+
+};
+
+GameHUD.prototype.openCampfire = function () {
+
+	this.openStand( { kind: 'campfire', name: '海滩渔夫篝火营地' } );
+
+};
+
+GameHUD.prototype.renderCampfire = function () {
+
+	const s = this.game.state;
+	const buff = this.game.mealBuff;
+	const buffMins = buff?.remaining > 0 ? Math.ceil( buff.remaining / 60 ) : 0;
+	const buffCard = buffMins > 0
+		? `<article class="gm-bounty-card is-active" data-campfire-buff><div class="gm-bounty-head"><b>★ 「暖胃海风」烤鱼增益生效中</b><span>剩余约 ${ buffMins } 分钟</span></div><p>刚烤好的 ${ buff.fishName || '海鱼' } 余香犹在 · 抛竿距离 <b>+12%</b> · 精准刺鱼黄金窗放宽至 <b>0.70 秒</b>。</p></article>`
+		: `<article class="gm-bounty-card" data-campfire-buff><div class="gm-bounty-head"><b>渔夫炭火烤鱼</b><span>未激活</span></div><p>选用鱼舱里任意 1 条海鱼现烤食用，即可获得 <b>15 分钟「暖胃海风」增益</b>（抛竿距离 +12% · 精准刺鱼窗 +0.15s）。</p></article>`;
+
+	const restButtons = CAMPFIRE_TIME_SLOTS.map( ( slot ) =>
+		`<div class="gm-shop-row"><span>${ slot.label }（${ String( Math.floor( slot.hour ) ).padStart( 2, '0' ) }:${ String( Math.round( ( slot.hour % 1 ) * 60 ) ).padStart( 2, '0' ) }）<small>${ slot.desc }</small></span><button class="gm-btn" data-rest-hour="${ slot.hour }" data-rest-label="${ slot.label }">歇息至此</button></div>`,
+	).join( '' );
+
+	const cookRows = s.inventory.slice( 0, 8 ).map( ( f ) =>
+		`<div class="gm-row"><span>${ FISH[ f.species ].name }</span><span class="gm-kg">${ f.kg.toFixed( 2 ) } kg</span><span class="gm-val">$${ f.value }</span><button class="gm-mini" data-cook-fish="${ f.id }">炭火烤食</button></div>`,
+	).join( '' );
+
+	this.stand.innerHTML = `
+		<h2>海滩渔夫篝火营地</h2>
+		<p class="gm-sub">柴火噼啪作响，海风拂过西滩。在此围炉歇息可直达理想出钓时段与潮汐窗口，也可现烤渔获提振手感。</p>
+		<div class="gm-list">
+			${ buffCard }
+			<div class="gm-log"><b>围炉推进时光（同步刷新潮汐、NPC 日程与港口鱼市）</b>${ restButtons }</div>
+			<div class="gm-log"><b>炭火烤鱼（消耗 1 条鱼舱渔获，获 15 分钟增益）</b>${ cookRows || '<div class="gm-empty">鱼舱空空如也 · 去码头钓条小鱼来烤吧。</div>' }</div>
+		</div>
+		<div class="gm-foot"><span class="gm-sub">夜晚围坐在篝火旁可静赏星空与港湾灯火</span><button class="gm-btn is-ghost" data-close>起身离开 (G)</button></div>`;
+	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
+	for ( const b of this.stand.querySelectorAll( '[data-rest-hour]' ) ) {
+
+		b.onclick = () => this.game.restAtCampfire?.( Number( b.dataset.restHour ), b.dataset.restLabel );
+
+	}
+	for ( const b of this.stand.querySelectorAll( '[data-cook-fish]' ) ) {
+
+		b.onclick = () => this.game.cookFishAtCampfire?.( Number( b.dataset.cookFish ) );
+
+	}
 
 };
 

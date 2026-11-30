@@ -4,6 +4,7 @@ import { prepare, mergePrepared, box, roundedBox, cylinder, rod, mat4 } from './
 import { createPropMaterial, PAT } from '../game/GameMaterials.js';
 import { loadStallAssets, KitBuilder, LAYER, place } from '../game/StallKit.js';
 import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
+import { DiegeticSign, paintBrassHeader, paintBrassTrophyPlate, paintMarketChalkboard } from './DiegeticSign.js';
 import { FishProps } from './fish/FishProps.js';
 import { FISH, ALL_FISH_IDS, fishLengthCm } from '../game/FishTable.js';
 
@@ -42,33 +43,24 @@ const _p = new Vector3();
 const _q = new Quaternion();
 const _s = new Vector3();
 
-function buildPavilionGeometry() {
+// Structural timber shell & awning roof (replaced cleanly by photoscanned StallKit once loaded -> zero Z-fighting!)
+function buildPavilionShellGeometry() {
 
 	const P = [];
 	const add = ( g, o ) => P.push( prepare( g, o ) );
 	const POST = { color: 0x6f5841, rough: 0.88, pattern: PAT.wood };
 	const CEDAR = { color: 0x4b3423, rough: 0.84, pattern: PAT.woodX };
-	const TRIM = { color: 0x3b281b, rough: 0.80, pattern: PAT.woodX };
-	const MAHOGANY = { color: 0x5c2416, rough: 0.42, pattern: PAT.woodX };
-	const BRASS = { color: 0xcba14a, rough: 0.28, metal: 0.86 };
 	const COPPER = { color: 0x456b62, rough: 0.52, metal: 0.55, pattern: PAT.rusty };
-	const STONE = { color: 0x7b786e, rough: 0.92, pattern: PAT.sand };
 
-	// Solid stone-and-timber plinth footing (sinks 0.25m into terrain to absorb local slope)
-	add( box( 3.45, 0.42, 0.72 ), { ...STONE, matrix: mat4( 0, 0.02, 0.0 ) } );
-	add( box( 3.24, 0.12, 0.54 ), { ...TRIM, matrix: mat4( 0, 0.26, 0.0 ) } );
-
-	// Two main side timber posts + rear support struts
+	// Two main side timber posts (top at y=2.60 cleanly below corrugated awning) + roof rafters
 	for ( const s of [ - 1, 1 ] ) {
 
-		add( box( 0.14, 2.52, 0.14 ), { ...POST, matrix: mat4( s * 1.56, 1.48, 0.02 ) } );
-		add( box( 0.11, 0.11, 0.76 ), { ...POST, matrix: mat4( s * 1.56, 2.58, 0.16, - 0.18 ) } );
-		// Diagonal knee braces under eaves
-		add( rod( new Vector3( s * 1.56, 2.18, 0.04 ), new Vector3( s * 1.56, 2.52, 0.44 ), 0.036, 0.036, 6 ), POST );
+		add( box( 0.14, 2.40, 0.14 ), { ...POST, matrix: mat4( s * 1.56, 1.40, 0.02 ) } );
+		add( box( 0.10, 0.10, 0.78 ), { ...POST, matrix: mat4( s * 1.56, 2.54, 0.20, 0.22 ) } );
+		add( rod( new Vector3( s * 1.56, 2.18, 0.04 ), new Vector3( s * 1.56, 2.46, 0.44 ), 0.036, 0.036, 6 ), POST );
 
 	}
-
-	// Horizontal dark cedar backboard planks (rich contrast behind bright reef & pelagic trophies)
+	// Horizontal dark cedar backboard planks
 	for ( let i = 0; i < 11; i ++ ) {
 
 		const py = 0.74 + i * 0.155;
@@ -76,20 +68,36 @@ function buildPavilionGeometry() {
 		add( box( 3.04, 0.144, 0.07 ), { ...CEDAR, color: shade, matrix: mat4( 0, py, 0.02 ) } );
 
 	}
-
-	// Perimeter cabinet moulding frame & brass header bar
-	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 2.40, 0.05 ) } );
-	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 0.64, 0.05 ) } );
-	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( - 1.54, 1.52, 0.05 ) } );
-	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( 1.54, 1.52, 0.05 ) } );
-
-	// Engraved brass trophy wall header plaque + mounting rivets
-	add( roundedBox( 1.56, 0.22, 0.04, 0.015, 1 ), { ...MAHOGANY, matrix: mat4( 0, 2.42, 0.12 ) } );
-	add( box( 1.44, 0.14, 0.025 ), { ...BRASS, matrix: mat4( 0, 2.42, 0.14 ) } );
-
 	// Pitched weathered copper-patina awning roof overhanging front (+Z)
 	add( box( 3.56, 0.07, 1.02 ), { ...COPPER, matrix: mat4( 0, 2.66, 0.20, 0.22 ) } );
-	add( box( 3.60, 0.08, 0.06 ), { ...TRIM, matrix: mat4( 0, 2.55, 0.69 ) } );
+	return mergePrepared( P );
+
+}
+
+// Permanent non-overlapping trim: stone footing, cabinet frame, brass header, lamp arms, 6 oval mahogany plaques.
+function buildPavilionTrimGeometry() {
+
+	const P = [];
+	const add = ( g, o ) => P.push( prepare( g, o ) );
+	const TRIM = { color: 0x3b281b, rough: 0.80, pattern: PAT.woodX };
+	const MAHOGANY = { color: 0x5c2416, rough: 0.42, pattern: PAT.woodX };
+	const BRASS = { color: 0xcba14a, rough: 0.28, metal: 0.86 };
+	const STONE = { color: 0x7b786e, rough: 0.92, pattern: PAT.sand };
+
+	// Solid stone-and-timber plinth footing (sinks 0.25m into terrain to absorb local slope)
+	add( box( 3.45, 0.42, 0.72 ), { ...STONE, matrix: mat4( 0, 0.02, 0.0 ) } );
+	add( box( 3.24, 0.12, 0.54 ), { ...TRIM, matrix: mat4( 0, 0.26, 0.0 ) } );
+
+	// Perimeter cabinet moulding frame & front eave fascia (pushed cleanly clear of scanned backboard)
+	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 2.40, 0.055 ) } );
+	add( box( 3.16, 0.10, 0.13 ), { ...TRIM, matrix: mat4( 0, 0.64, 0.055 ) } );
+	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( - 1.54, 1.52, 0.055 ) } );
+	add( box( 0.09, 1.82, 0.13 ), { ...TRIM, matrix: mat4( 1.54, 1.52, 0.055 ) } );
+	add( box( 3.62, 0.08, 0.06 ), { ...TRIM, matrix: mat4( 0, 2.55, 0.70 ) } );
+
+	// Engraved brass trophy wall header plaque
+	add( roundedBox( 1.56, 0.22, 0.04, 0.015, 1 ), { ...MAHOGANY, matrix: mat4( 0, 2.42, 0.125 ) } );
+	add( box( 1.44, 0.14, 0.025 ), { ...BRASS, matrix: mat4( 0, 2.42, 0.145 ) } );
 
 	// Two brass gallery lamp arms mounted under the front eave
 	for ( const lx of [ - 0.88, 0.88 ] ) {
@@ -102,13 +110,9 @@ function buildPavilionGeometry() {
 	// Six carved mahogany oval plaques with brass rim trim & lower brass species plates
 	for ( const pl of TROPHY_PLAQUES ) {
 
-		// Elongated oval mahogany backplate (horizontal wide oval for fish silhouettes)
 		add( cylinder( 0.34, 0.35, 0.045, 16 ), { ...MAHOGANY, matrix: mat4( pl.x, pl.y, pl.z - 0.02, Math.PI / 2, 0, 0, 1.24, 1.0, 0.72 ) } );
-		// Brass outer bezel ring slightly behind the mahogany face
 		add( cylinder( 0.365, 0.365, 0.025, 16 ), { ...BRASS, matrix: mat4( pl.x, pl.y, pl.z - 0.036, Math.PI / 2, 0, 0, 1.24, 1.0, 0.72 ) } );
-		// Small centered brass emblem pin (visible when plaque awaits a catch)
 		add( cylinder( 0.035, 0.035, 0.022, 10 ), { ...BRASS, matrix: mat4( pl.x, pl.y, pl.z + 0.005, Math.PI / 2 ) } );
-		// Lower brass nameplate below each plaque
 		add( box( 0.36, 0.062, 0.022 ), { ...BRASS, matrix: mat4( pl.x, pl.y - 0.285, pl.z - 0.01 ) } );
 
 	}
@@ -149,11 +153,11 @@ function buildScannedShell( assets ) {
 
 	const K = new KitBuilder( assets );
 	const WALL = LAYER.WALL, DECK = LAYER.DECK, TIN = LAYER.TIN;
-	// Posts & crossbeams
+	// Posts & crossbeams tucked cleanly underneath the corrugated awning roof (+0.22 pitch)
 	for ( const s of [ - 1, 1 ] ) {
 
-		K.box( 0.15, 2.54, 0.15, place( s * 1.56, 1.48, 0.02 ), { layer: DECK, color: [ 0.85, 0.80, 0.74 ] } );
-		K.box( 0.12, 0.12, 0.78, place( s * 1.56, 2.58, 0.16, 0, - 0.18 ), { layer: DECK, color: [ 0.82, 0.78, 0.72 ], along: 'z' } );
+		K.box( 0.15, 2.40, 0.15, place( s * 1.56, 1.40, 0.02 ), { layer: DECK, color: [ 0.85, 0.80, 0.74 ] } );
+		K.box( 0.10, 0.10, 0.78, place( s * 1.56, 2.54, 0.20, 0, 0.22 ), { layer: DECK, color: [ 0.82, 0.78, 0.72 ], along: 'z' } );
 
 	}
 	// Photoscanned dark weathered cedar backboard behind the plaques
@@ -190,11 +194,15 @@ export class TrophyWall {
 		this.group.rotation.y = this.yaw;
 
 		this.material = createPropMaterial( 'trophyWall' );
-		this.pavilion = new Mesh( buildPavilionGeometry(), this.material );
-		this.pavilion.name = 'TrophyPavilion';
+		this.shellMesh = new Mesh( buildPavilionShellGeometry(), this.material );
+		this.shellMesh.name = 'TrophyPavilionShell';
+		this.shellMesh.castShadow = true;
+		this.shellMesh.receiveShadow = true;
+		this.pavilion = new Mesh( buildPavilionTrimGeometry(), this.material );
+		this.pavilion.name = 'TrophyPavilionTrim';
 		this.pavilion.castShadow = true;
 		this.pavilion.receiveShadow = true;
-		this.group.add( this.pavilion );
+		this.group.add( this.shellMesh, this.pavilion );
 
 		// Warm brass gallery bulbs illuminated softly from dusk through night (replaced by real CC0 Lantern_01 once loaded)
 		this.bulbMaterial = standard( {
@@ -217,12 +225,12 @@ export class TrophyWall {
 		// Coastal stone pedestal beside the Trophy Wall ready for the CC0 Bronze Whale Harbor Monument
 		const c = Math.cos( this.yaw ), sn = Math.sin( this.yaw );
 		const toWorld = ( lx, lz ) => ( { x: this.x + lx * c + lz * sn, z: this.z - lx * sn + lz * c } );
-		const whaleW = toWorld( 2.35, 0.15 );
+		const whaleW = toWorld( 2.72, 0.15 );
 		const whaleGroundY = terrain ? terrain.heightAt( whaleW.x, whaleW.z ) : this.y;
 		this.whalePlinthGroup = new Group();
 		this.whalePlinthGroup.name = 'HarborWhaleMonument';
-		this.whalePlinthGroup.position.set( 2.35, whaleGroundY - this.y, 0.15 );
-		this.whalePlinthGroup.rotation.y = 0.25;
+		this.whalePlinthGroup.position.set( 2.72, whaleGroundY - this.y, 0.15 );
+		this.whalePlinthGroup.rotation.y = 0.22;
 		const plinthMesh = new Mesh( buildWhalePlinthGeometry(), this.material );
 		plinthMesh.castShadow = true;
 		plinthMesh.receiveShadow = true;
@@ -230,13 +238,44 @@ export class TrophyWall {
 		this.group.add( this.whalePlinthGroup );
 
 		// Harbor Fish Market Standing Chalkboard anchor on the approach beside Joe's stall
-		const boardW = toWorld( - 2.15, 0.45 );
+		const boardW = toWorld( - 2.18, 0.48 );
 		const boardGroundY = terrain ? terrain.heightAt( boardW.x, boardW.z ) : this.y;
 		this.chalkboardAnchor = new Group();
 		this.chalkboardAnchor.name = 'HarborMarketChalkboard';
-		this.chalkboardAnchor.position.set( - 2.15, boardGroundY - this.y, 0.45 );
-		this.chalkboardAnchor.rotation.y = 0.32;
+		this.chalkboardAnchor.position.set( - 2.18, boardGroundY - this.y, 0.48 );
+		this.chalkboardAnchor.rotation.y = 0.26;
 		this.group.add( this.chalkboardAnchor );
+
+		// Diegetic dynamic 3D signage: engraved brass header + 6 live species plates + live market chalkboard slate!
+		this.headerSign = new DiegeticSign( {
+			width: 1.42, height: 0.135, canvasW: 512, canvasH: 64,
+			name: 'TrophyWallHeaderSign', fallbackColor: 0xcba14a, roughness: 0.30, metalness: 0.82,
+		} );
+		this.headerSign.mesh.position.set( 0, 2.42, 0.160 );
+		this.headerSign.redraw( 'header', paintBrassHeader );
+		this.group.add( this.headerSign.mesh );
+
+		this.plateSigns = TROPHY_PLAQUES.map( ( pl, i ) => {
+
+			const sign = new DiegeticSign( {
+				width: 0.35, height: 0.058, canvasW: 320, canvasH: 80,
+				name: 'TrophyPlateSign:' + i, fallbackColor: 0xcba14a, roughness: 0.32, metalness: 0.80,
+			} );
+			sign.mesh.position.set( pl.x, pl.y - 0.285, pl.z + 0.004 );
+			sign.redraw( 'empty', ( ctx, w, h ) => paintBrassTrophyPlate( ctx, w, h, null ) );
+			this.group.add( sign.mesh );
+			return sign;
+
+		} );
+
+		this.marketSign = new DiegeticSign( {
+			width: 0.62, height: 0.86, canvasW: 448, canvasH: 620,
+			name: 'HarborMarketChalkSign', fallbackColor: 0x202a27, roughness: 0.88, metalness: 0.02, emissiveBoost: 0.16,
+		} );
+		// Centered flush on the front slate panel of standing_chalkboard.glb (apex y=1.34, foot z=+0.337 -> slope 0.246 rad)
+		this.marketSign.mesh.position.set( 0, 0.86, 0.145 );
+		this.marketSign.mesh.rotation.x = - 0.246;
+		this.chalkboardAnchor.add( this.marketSign.mesh );
 
 		if ( scene ) scene.add( this.group );
 
@@ -299,72 +338,105 @@ export class TrophyWall {
 
 	async _upgradeScannedShell() {
 
-		if ( ! globalThis.__assetFile && ( typeof fetch !== 'function' || typeof createImageBitmap !== 'function' ) ) return false;
-		const assets = await loadStallAssets();
-		if ( ! assets ) return false;
-		const scanned = new Mesh( buildScannedShell( assets ), assets.material );
-		scanned.name = 'TrophyPavilionScanned';
-		scanned.castShadow = true;
-		scanned.receiveShadow = true;
-		this.group.add( scanned );
-		this.cc0Loaded.shell = true;
-		return true;
+		try {
+
+			if ( ! globalThis.__assetFile && ( typeof fetch !== 'function' || typeof createImageBitmap !== 'function' ) ) return false;
+			const assets = await loadStallAssets();
+			if ( ! assets ) return false;
+			const scanned = new Mesh( buildScannedShell( assets ), assets.material );
+			scanned.name = 'TrophyPavilionScanned';
+			scanned.castShadow = true;
+			scanned.receiveShadow = true;
+			this.group.add( scanned );
+			this.shellMesh.visible = false; // cleanly swap out fallback shell so zero Z-fighting occurs!
+			this.cc0Loaded.shell = true;
+			return true;
+
+		} catch {
+
+			return false;
+
+		}
 
 	}
 
 	async _upgradeBrassLanterns() {
 
-		const asset = await loadCC0Model( 'brass_lantern.glb', {
-			name: 'trophyBrassLantern',
-			normalizeHeight: 0.36,
-			groundOrigin: true,
-			glassNightGlow: [ 1.0, 0.78, 0.36 ],
-			underwaterLighting: 'none',
-		} );
-		if ( ! asset ) return false;
-		for ( const lx of [ - 0.88, 0.88 ] ) {
+		try {
 
-			const inst = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0BrassLantern' } );
-			inst.position.set( lx, 2.12, 0.50 );
-			this.group.add( inst );
+			const asset = await loadCC0Model( 'brass_lantern.glb', {
+				name: 'trophyBrassLantern',
+				normalizeHeight: 0.36,
+				groundOrigin: true,
+				glassNightGlow: [ 1.0, 0.78, 0.36 ],
+				underwaterLighting: 'none',
+			} );
+			if ( ! asset ) return false;
+			for ( const lx of [ - 0.88, 0.88 ] ) {
+
+				const inst = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0BrassLantern' } );
+				inst.position.set( lx, 2.12, 0.50 );
+				this.group.add( inst );
+
+			}
+			this.bulbs.visible = false;
+			this.cc0Loaded.lanterns = true;
+			return true;
+
+		} catch {
+
+			return false;
 
 		}
-		this.bulbs.visible = false;
-		this.cc0Loaded.lanterns = true;
-		return true;
 
 	}
 
 	async _mountBronzeWhale() {
 
-		const asset = await loadCC0Model( 'bronze_whale_statue.glb', {
-			name: 'harborBronzeWhale',
-			normalizeHeight: 1.24,
-			groundOrigin: true,
-			underwaterLighting: 'none',
-		} );
-		if ( ! asset ) return false;
-		const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0BronzeWhale' } );
-		inst.position.set( 0, 0.52, 0 );
-		this.whalePlinthGroup.add( inst );
-		this.cc0Loaded.whaleStatue = true;
-		return true;
+		try {
+
+			const asset = await loadCC0Model( 'bronze_whale_statue.glb', {
+				name: 'harborBronzeWhale',
+				normalizeHeight: 1.24,
+				groundOrigin: true,
+				underwaterLighting: 'none',
+			} );
+			if ( ! asset ) return false;
+			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0BronzeWhale' } );
+			inst.position.set( 0, 0.52, 0 );
+			this.whalePlinthGroup.add( inst );
+			this.cc0Loaded.whaleStatue = true;
+			return true;
+
+		} catch {
+
+			return false;
+
+		}
 
 	}
 
 	async _mountMarketChalkboard() {
 
-		const asset = await loadCC0Model( 'standing_chalkboard.glb', {
-			name: 'harborMarketChalkboard',
-			normalizeHeight: 1.34,
-			groundOrigin: true,
-			underwaterLighting: 'none',
-		} );
-		if ( ! asset ) return false;
-		const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0StandingChalkboard' } );
-		this.chalkboardAnchor.add( inst );
-		this.cc0Loaded.chalkboard = true;
-		return true;
+		try {
+
+			const asset = await loadCC0Model( 'standing_chalkboard.glb', {
+				name: 'harborMarketChalkboard',
+				normalizeHeight: 1.34,
+				groundOrigin: true,
+				underwaterLighting: 'none',
+			} );
+			if ( ! asset ) return false;
+			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0StandingChalkboard' } );
+			this.chalkboardAnchor.add( inst );
+			this.cc0Loaded.chalkboard = true;
+			return true;
+
+		} catch {
+
+			return false;
+
+		}
 
 	}
 
@@ -427,7 +499,22 @@ export class TrophyWall {
 
 		this.mounted = mounted;
 		this.props.batch.upload();
+		// Dynamically engrave all 6 brass nameplates with the live mounted fish names & record kg!
+		for ( let i = 0; i < ( this.plateSigns?.length || 0 ); i ++ ) {
+
+			const m = mounted[ i ] || null;
+			const key = m ? `${ m.species }:${ m.bestKg.toFixed( 2 ) }` : 'empty';
+			this.plateSigns[ i ].redraw( key, ( ctx, w, h ) => paintBrassTrophyPlate( ctx, w, h, m ) );
+
+		}
 		return mounted;
+
+	}
+
+	updateMarketBoard( report ) {
+
+		if ( ! this.marketSign || ! report ) return false;
+		return this.marketSign.redraw( report.key, ( ctx, w, h ) => paintMarketChalkboard( ctx, w, h, report ) );
 
 	}
 

@@ -97,7 +97,7 @@ async function buildPbrMaterial( gltf, matIndex, labelPrefix, opts ) {
 	const nightEmissive = opts.nightEmissive ?? 0;
 	const emissiveBoost = opts.emissiveBoost ?? 1.0;
 	const emCol = opts.emissiveColor || null;
-	const isGlass = /glass/i.test( gm.name || '' );
+	const isGlass = /glass|flame/i.test( gm.name || '' );
 	const doubleSide = !! gm.doubleSided || !! opts.doubleSided;
 
 	let emSnippet = '';

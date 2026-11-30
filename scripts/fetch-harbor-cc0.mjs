@@ -21,6 +21,10 @@ const TARGETS = [
 	{ polyhavenId: 'bronze_whale_statue', outName: 'bronze_whale_statue.glb', texSize: 512, quality: 82 },
 	{ polyhavenId: 'wine_bottles_01', outName: 'drift_bottle.glb', texSize: 512, quality: 82, singleRoot: true },
 	{ polyhavenId: 'dutch_ship_medium', outName: 'sailing_ship.glb', texSize: 512, quality: 78 },
+	{ polyhavenId: 'stone_fire_pit', outName: 'stone_fire_pit.glb', texSize: 512, quality: 82 },
+	{ polyhavenId: 'painted_wooden_bench', outName: 'wooden_bench.glb', texSize: 512, quality: 82 },
+	{ polyhavenId: 'vintage_oil_lamp', outName: 'vintage_oil_lamp.glb', texSize: 512, quality: 82 },
+	{ polyhavenId: 'bronze_shark_statue', outName: 'bronze_shark_statue.glb', texSize: 512, quality: 82 },
 ];
 
 const WORK = join( tmpdir(), 'tidewater-cc0-pack' );
@@ -258,6 +262,17 @@ async function packAsset( target ) {
 
 }
 
-for ( const t of TARGETS ) await packAsset( t );
+for ( const t of TARGETS ) {
+
+	const outPath = join( OUT_DIR, t.outName );
+	if ( existsSync( outPath ) && ! process.argv.includes( '--force' ) ) {
+
+		console.log( `Skipping existing ${ t.outName } (pass --force to re-fetch)` );
+		continue;
+
+	}
+	await packAsset( t );
+
+}
 rmSync( WORK, { recursive: true, force: true } );
-console.log( 'All 6 Poly Haven CC0 harbor GLBs packed & verified!' );
+console.log( 'All 10 Poly Haven CC0 harbor GLBs packed & verified!' );

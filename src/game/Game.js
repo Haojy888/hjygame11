@@ -35,6 +35,7 @@ import { TideSystem, evaluateReefClearance } from './TideSystem.js';
 import { TidalForageWorld } from '../world/TidalForageWorld.js';
 import { PierBirds } from '../world/PierBirds.js';
 import { TrophyWall } from '../world/TrophyWall.js';
+import { HarborCampfire, CAMPFIRE_TIME_SLOTS } from '../world/HarborCampfire.js';
 import { getMarketReport } from './MarketEconomy.js';
 import { waterRipples } from '../ocean/WaterRipples.js';
 import { DUSK_BANTER, EVENING_BANTER, pickNpcBark } from './NpcRoutine.js';
@@ -110,6 +111,9 @@ export class Game {
 		this.pierBirds = new PierBirds( { scene: app.scene } );
 		this.trophyWall = new TrophyWall( { scene: app.scene, terrain: app.terrainData, colliders: app.colliders } );
 		this.trophyWall.syncFromLog( this.state.log );
+		this.campfire = new HarborCampfire( { scene: app.scene, terrain: app.terrainData, colliders: app.colliders, localLights: app.localLights } );
+		this.mealBuff = { remaining: 0, fishName: '' };
+		this.trophyWall.updateMarketBoard( this.marketReport() );
 		this._driftT = 0;
 		this._barkTimers = { joe: 6, marta: 10, dusk: 3 };
 		this._barkSeq = 0;
@@ -151,7 +155,8 @@ export class Game {
 	applyGear() {
 
 		const g = this.state.stats;
-		this.rod.setGear( { castM: g.castM, reelSpeed: g.reelSpeed } );
+		const castMul = this.mealBuff?.remaining > 0 ? 1.12 : 1.0;
+		this.rod.setGear( { castM: g.castM * castMul, reelSpeed: g.reelSpeed } );
 		const b = this.app.boatCtl;
 		if ( b && this._engineBase ) {
 
@@ -431,6 +436,81 @@ export class Game {
 
 			if ( this.hud?.openTrophyWall ) this.hud.openTrophyWall();
 			else this.toast( count > 0 ? `港口鱼王标本墙当前展出 ${ count } 尊纪录鱼王标本` : '标本墙尚待开张 · 钓获大鱼后会自动制成 3D 标本上墙', 3200 );
+
+		}
+
+	}
+
+	restAtCampfire( targetHour, label = '下一时段' ) {
+
+		const s = this.app?.settings;
+		if ( ! s || ! Number.isFinite( targetHour ) ) return false;
+		const prev = s.timeOfDay ?? 12;
+		if ( targetHour <= prev + 0.1 ) s.day = ( s.day || 0 ) + 1;
+		s.timeOfDay = ( ( targetHour % 24 ) + 24 ) % 24;
+		if ( this.tideSystem ) {
+
+			this.tideSystem.update( s.timeOfDay, s.day || 0, this.app?.weather );
+			G.seaLevel.value = this.tideSystem.tide;
+
+		}
+		this.app?.updateSun?.();
+		this.trophyWall?.updateMarketBoard?.( this.marketReport() );
+		this.hud?.closeStand?.();
+		const ts = this.tideSystem?.state;
+		const tideNote = ts ? ` · 当前潮位 ${ ts.tide >= 0 ? '+' : '' }${ ts.tide.toFixed( 2 ) }m（${ ts.phaseLabel }）` : '';
+		this.toast( `围炉小憩至「${ label }」${ tideNote }`, 3600 );
+		return true;
+
+	}
+
+	cookFishAtCampfire( fishId ) {
+
+		const f = this.state.inventory.find( ( x ) => x.id === fishId );
+		if ( ! f ) return false;
+		const name = FISH[ f.species ]?.name || '海鱼';
+		this.state.release( fishId );
+		this.mealBuff = { remaining: 900, fishName: name };
+		this.applyGear();
+		this.app.audio?.chime?.( 'bottle' );
+		this.toast( `炭火烤制「${ name }」香气四溢！获得「暖胃海风」增益：抛竿距离 +12% · 精准刺鱼窗 +0.15s（持续 15 分钟）`, 4800 );
+		if ( this.hud?.standOpen && this.hud.vendor?.kind === 'campfire' ) this.hud.renderCampfire();
+		return true;
+
+	}
+
+	updateCampfire( dt ) {
+
+		if ( this.mealBuff?.remaining > 0 ) {
+
+			const wasOn = this.mealBuff.remaining > 0;
+			this.mealBuff.remaining = Math.max( 0, this.mealBuff.remaining - dt );
+			if ( wasOn && this.mealBuff.remaining <= 0 ) {
+
+				this.applyGear();
+				this.toast( '「暖胃海风」烤鱼增益已结束 · 可回西滩篝火营地再烤一尾', 2800 );
+
+			}
+
+		}
+		if ( ! this.campfire ) return;
+		const app = this.app, p = app.player, inp = app.input, ui = app.ui?.ui;
+		const inRange = p.mode === 'walk' && this.campfire.inRange( p.position );
+		if ( this.hud?.standOpen && this.hud.vendor?.kind === 'campfire' ) {
+
+			if ( ! inRange || inp.hit( 'KeyG' ) || inp.hit( 'KeyE' ) ) this.hud.closeStand();
+			return;
+
+		}
+		if ( ! inRange ) return;
+		if ( app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start || this.guide?.open
+			|| this.hud?.invOpen || this.hud?.standOpen || this.hud?.catchOpen || this.fight || this.landing || this.rescueHold > 0
+			|| inp.enabled === false || inp.focused === false || inp.interrupted ) return;
+		if ( ! p.prompt ) p.prompt = { key: 'G', text: '围炉歇息推进时光 / 炭火烤鱼增益' };
+		if ( inp.hit( 'KeyG' ) ) {
+
+			if ( this.hud?.openCampfire ) this.hud.openCampfire();
+			else this.restAtCampfire( CAMPFIRE_TIME_SLOTS[ 0 ].hour, CAMPFIRE_TIME_SLOTS[ 0 ].label );
 
 		}
 
@@ -1133,6 +1213,8 @@ export class Game {
 		this.updateDriftBottles( dt );
 		this.updateTidalForage( dt );
 		this.updateTrophyWall();
+		this.updateCampfire( dt );
+		this.trophyWall?.updateMarketBoard?.( this.marketReport() );
 		this.pierBirds?.update( dt, this._driftT || 0, p.mode === 'walk' ? p.position : null );
 
 		// prompts when the player has nothing to say
@@ -1307,7 +1389,7 @@ export class Game {
 		let near = null;
 		if ( p.mode === 'walk' ) for ( const v of this.vendors ) if ( v.inRange( p.position ) ) near = v;
 		for ( const v of this.vendors ) v.talking = !! ( hud && hud.standOpen && hud.vendor === v );
-		if ( hud && hud.standOpen && hud.vendor?.kind !== 'trophy' && ( ! near || near !== hud.vendor ) ) hud.closeStand();
+		if ( hud && hud.standOpen && hud.vendor?.kind !== 'trophy' && hud.vendor?.kind !== 'campfire' && ( ! near || near !== hud.vendor ) ) hud.closeStand();
 		if ( ! near ) {
 
 			if ( p.mode === 'walk' && ! p.prompt && ! this.fight && ! this._cardDismissed && ! ( hud && hud.catchOpen ) ) {
@@ -1622,7 +1704,8 @@ export class Game {
 		b.commitFight?.();
 		const g = this.state.stats;
 		const used = this.state.consumeBait?.();
-		const perfect = Number.isFinite( b.takeElapsed ) && b.takeElapsed <= 0.55;
+		const strikeWin = this.mealBuff?.remaining > 0 ? 0.70 : 0.55;
+		const perfect = Number.isFinite( b.takeElapsed ) && b.takeElapsed <= strikeWin;
 		this.fight = new CatchMinigame( { species: b.species, kg: b.kg, lineKg: g.lineKg, reelSpeed: g.reelSpeed, distance: Math.max( 3, this.rod.lineOut ) } );
 		if ( perfect ) {
 

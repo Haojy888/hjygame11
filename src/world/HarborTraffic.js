@@ -1,4 +1,4 @@
-import { Group, Mesh, Vector3 } from '../engine/index.js';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Vector3 } from '../engine/index.js';
 import { standard } from '../materials/Materials.js';
 import { prepare, mergePrepared, box, roundedBox, cylinder, rod, mat4 } from './boat/GeoKit.js';
 import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
@@ -15,7 +15,7 @@ import { waterRipples } from '../ocean/WaterRipples.js';
 const V = ( x, y, z ) => new Vector3( x, y, z );
 
 export const HARBOR_BUOYS = [
-	{ id: 'harbor-channel', name: '东港航道灯浮', x: 68, z: 22, phase: 0.4 },
+	{ id: 'harbor-channel', name: '东港出海口灯浮', x: 76, z: 56, phase: 0.4 },
 	{ id: 'reef-outer', name: '珊瑚礁外沿灯浮', x: - 42, z: 132, phase: 2.1 },
 ];
 
@@ -79,47 +79,118 @@ export const AI_VESSEL_ROUTES = [
 	},
 ];
 
-// Build a clean ~340-triangle Downeast trawler / fishing boat in local boat frame (+Z bow, +Y up).
+// Build a clean lofted multi-station hull (smooth flared Downeast bow, vertical stem, flat transom).
+function buildLoftedHull( stations, zList, { color, rough = 0.36 } ) {
+
+	const pos = [], idx = [];
+	const rings = stations.map( ( st, si ) => {
+
+		const z = zList[ si ];
+		const ring = [];
+		for ( let i = 0; i < st.length; i ++ ) ring.push( [ st[ i ][ 0 ], st[ i ][ 1 ], z ] );
+		for ( let i = st.length - 1; i >= 0; i -- ) ring.push( [ - st[ i ][ 0 ], st[ i ][ 1 ], z ] );
+		return ring;
+
+	} );
+	const stride = rings[ 0 ].length;
+	for ( const r of rings ) for ( const p of r ) pos.push( p[ 0 ], p[ 1 ], p[ 2 ] );
+	for ( let s = 0; s < rings.length - 1; s ++ ) {
+
+		const a0 = s * stride, b0 = ( s + 1 ) * stride;
+		for ( let j = 0; j < stride; j ++ ) {
+
+			const jn = ( j + 1 ) % stride;
+			idx.push( a0 + j, b0 + j, b0 + jn, a0 + j, b0 + jn, a0 + jn );
+
+		}
+
+	}
+	const cIdx = pos.length / 3;
+	pos.push( 0, 0.32, zList[ 0 ] );
+	for ( let j = 0; j < stride; j ++ ) idx.push( cIdx, ( j + 1 ) % stride, j );
+
+	const g = new BufferGeometry();
+	g.setAttribute( 'position', new Float32BufferAttribute( pos, 3 ) );
+	g.setIndex( idx );
+	g.computeVertexNormals();
+	return prepare( g, { color, rough } );
+
+}
+
+// Build a clean sculpted Downeast trawler / fishing boat in local boat frame (+Z bow, +Y up).
 function buildAiBoatGeometry( { hullColor, stripeColor, cabinColor, gantry } ) {
 
 	const P = [];
 	const add = ( g, o ) => P.push( prepare( g, o ) );
-	const HULL = { color: hullColor, rough: 0.35 };
+	const HULL = { color: hullColor, rough: 0.36 };
 	const STRIPE = { color: stripeColor, rough: 0.38 };
 	const BOTTOM = { color: 0x6e2018, rough: 0.65 };
-	const CABIN = { color: cabinColor, rough: 0.35 };
+	const CABIN = { color: cabinColor, rough: 0.36 };
 	const GLASS = { color: 0x162936, rough: 0.14, metal: 0.35 };
 	const WOOD = { color: 0x8d633a, rough: 0.68 };
 	const STEEL = { color: 0xc2cfd6, rough: 0.26, metal: 0.9 };
 	const ORANGE = { color: 0xe95c1c, rough: 0.55 };
 
-	// Lower antifouling hull & flared topsides + tapered bow wedge
-	add( roundedBox( 2.35, 0.52, 5.4, 0.16, 1 ), { ...BOTTOM, matrix: mat4( 0, - 0.14, - 0.35 ) } );
-	add( roundedBox( 2.55, 0.68, 5.8, 0.16, 1 ), { ...HULL, matrix: mat4( 0, 0.38, - 0.25 ) } );
-	// Tapered bow prow
-	add( cylinder( 0.08, 1.24, 2.35, 4 ), { ...HULL, matrix: mat4( 0, 0.42, 3.65, Math.PI / 2, Math.PI / 4, 0, 1.0, 1.0, 0.42 ) } );
-	// Sheer stripe & dark rubrail
-	add( box( 2.60, 0.12, 5.7 ), { ...STRIPE, matrix: mat4( 0, 0.66, - 0.25 ) } );
-	// Wooden working aft deck
-	add( box( 2.25, 0.08, 3.6 ), { ...WOOD, matrix: mat4( 0, 0.52, - 1.3 ) } );
-	// Forward wheelhouse + brow roof + dark bridge windows
-	add( roundedBox( 1.95, 1.22, 2.05, 0.08, 1 ), { ...CABIN, matrix: mat4( 0, 1.26, 0.95 ) } );
-	add( roundedBox( 2.16, 0.11, 2.45, 0.04, 1 ), { ...CABIN, matrix: mat4( 0, 1.92, 0.92 ) } );
-	add( box( 1.72, 0.44, 0.08 ), { ...GLASS, matrix: mat4( 0, 1.46, 1.97 ) } );
+	// Lofted naval hull from flat transom (z=-3.1) through midships to flared bow stem (z=+4.1)
+	const zPos = [ - 3.10, - 1.80, 0.20, 2.00, 3.25, 4.10 ];
+	const upperStations = [
+		[ [ 0.0, 0.02 ], [ 1.08, 0.06 ], [ 1.22, 0.72 ], [ 1.06, 0.72 ] ],
+		[ [ 0.0, 0.02 ], [ 1.20, 0.06 ], [ 1.32, 0.76 ], [ 1.15, 0.76 ] ],
+		[ [ 0.0, 0.02 ], [ 1.24, 0.06 ], [ 1.36, 0.82 ], [ 1.18, 0.82 ] ],
+		[ [ 0.0, 0.02 ], [ 0.96, 0.08 ], [ 1.16, 0.92 ], [ 0.98, 0.92 ] ],
+		[ [ 0.0, 0.05 ], [ 0.44, 0.14 ], [ 0.66, 1.04 ], [ 0.52, 1.04 ] ],
+		[ [ 0.0, 0.12 ], [ 0.04, 0.24 ], [ 0.06, 1.14 ], [ 0.02, 1.14 ] ],
+	];
+	const bottomStations = [
+		[ [ 0.0, - 0.42 ], [ 0.94, - 0.28 ], [ 1.08, 0.06 ] ],
+		[ [ 0.0, - 0.48 ], [ 1.08, - 0.30 ], [ 1.20, 0.06 ] ],
+		[ [ 0.0, - 0.50 ], [ 1.12, - 0.30 ], [ 1.24, 0.06 ] ],
+		[ [ 0.0, - 0.44 ], [ 0.84, - 0.24 ], [ 0.96, 0.08 ] ],
+		[ [ 0.0, - 0.30 ], [ 0.36, - 0.12 ], [ 0.44, 0.14 ] ],
+		[ [ 0.0, - 0.10 ], [ 0.03, 0.00 ], [ 0.04, 0.24 ] ],
+	];
+	P.push( buildLoftedHull( upperStations, zPos, HULL ) );
+	P.push( buildLoftedHull( bottomStations, zPos, BOTTOM ) );
+
+	// Crisp sheer stripe band along port & starboard topsides
 	for ( const s of [ - 1, 1 ] ) {
 
-		add( box( 0.06, 0.42, 1.25 ), { ...GLASS, matrix: mat4( s * 0.97, 1.46, 0.95 ) } );
-		// Side orange buoy / fender
-		add( cylinder( 0.11, 0.11, 0.46, 8 ), { ...ORANGE, matrix: mat4( s * 1.32, 0.44, - 0.4 ) } );
+		add( rod( V( s * 1.21, 0.64, - 3.05 ), V( s * 1.34, 0.74, 0.20 ), 0.055, 6 ), STRIPE );
+		add( rod( V( s * 1.34, 0.74, 0.20 ), V( s * 1.14, 0.84, 2.00 ), 0.055, 6 ), STRIPE );
+		add( rod( V( s * 1.14, 0.84, 2.00 ), V( s * 0.08, 1.05, 4.02 ), 0.048, 6 ), STRIPE );
 
 	}
-	// Roof mast, crossbar & radar scanner
-	add( rod( V( 0, 1.96, 0.45 ), V( 0, 3.45, 0.35 ), 0.045, 8 ), CABIN );
+	// Raised foredeck & wooden working aft deck
+	add( box( 1.92, 0.08, 1.85 ), { ...CABIN, matrix: mat4( 0, 0.84, 2.15, - 0.08 ) } );
+	add( box( 2.24, 0.10, 3.65 ), { ...WOOD, matrix: mat4( 0, 0.48, - 1.18 ) } );
+	// Stainless bow safety rail
+	for ( const s of [ - 1, 1 ] ) {
+
+		add( rod( V( s * 0.98, 1.18, 1.95 ), V( s * 0.14, 1.38, 3.92 ), 0.022, 6 ), STEEL );
+		add( rod( V( s * 0.98, 0.88, 1.95 ), V( s * 0.98, 1.18, 1.95 ), 0.02, 6 ), STEEL );
+		add( rod( V( s * 0.56, 0.98, 3.00 ), V( s * 0.56, 1.28, 3.00 ), 0.02, 6 ), STEEL );
+
+	}
+	// Forward wheelhouse + brow roof + dark bridge windows
+	add( roundedBox( 1.92, 1.22, 2.05, 0.08, 1 ), { ...CABIN, matrix: mat4( 0, 1.28, 0.92 ) } );
+	add( roundedBox( 2.14, 0.11, 2.48, 0.04, 1 ), { ...CABIN, matrix: mat4( 0, 1.94, 0.88 ) } );
+	add( box( 1.70, 0.44, 0.08 ), { ...GLASS, matrix: mat4( 0, 1.48, 1.94, - 0.08 ) } );
+	for ( const s of [ - 1, 1 ] ) {
+
+		add( box( 0.06, 0.42, 1.25 ), { ...GLASS, matrix: mat4( s * 0.96, 1.48, 0.92 ) } );
+		// Side orange buoy / fender
+		add( cylinder( 0.11, 0.11, 0.46, 8 ), { ...ORANGE, matrix: mat4( s * 1.35, 0.50, - 0.45 ) } );
+		add( cylinder( 0.11, 0.11, 0.46, 8 ), { ...ORANGE, matrix: mat4( s * 1.26, 0.50, - 1.95 ) } );
+
+	}
+	// Roof mast, crossbar & marine radar dome
+	add( rod( V( 0, 1.98, 0.42 ), V( 0, 3.48, 0.35 ), 0.045, 8 ), CABIN );
 	add( box( 0.85, 0.04, 0.05 ), { ...CABIN, matrix: mat4( 0, 3.05, 0.37 ) } );
-	add( roundedBox( 0.68, 0.08, 0.10, 0.02, 1 ), { ...CABIN, matrix: mat4( 0, 2.22, 1.35 ) } );
-	// Aft fish crate & lifering
-	add( roundedBox( 0.68, 0.42, 0.52, 0.04, 1 ), { ...STRIPE, matrix: mat4( 0.55, 0.76, - 1.85 ) } );
-	add( roundedBox( 0.55, 0.36, 0.46, 0.04, 1 ), { ...ORANGE, matrix: mat4( - 0.58, 0.72, - 2.1 ) } );
+	add( cylinder( 0.24, 0.24, 0.16, 10 ), { ...CABIN, matrix: mat4( 0, 2.12, 1.25 ) } );
+	// Aft fish crate & outboard
+	add( roundedBox( 0.68, 0.42, 0.52, 0.04, 1 ), { ...STRIPE, matrix: mat4( 0.55, 0.74, - 1.85 ) } );
+	add( roundedBox( 0.55, 0.36, 0.46, 0.04, 1 ), { ...ORANGE, matrix: mat4( - 0.58, 0.70, - 2.1 ) } );
+	add( box( 0.52, 0.52, 0.48 ), { color: 0x26313a, rough: 0.4, metal: 0.5, matrix: mat4( 0, 0.62, - 3.16 ) } );
 
 	// Offshore trawler A-frame stern gantry & twin outrigger booms
 	if ( gantry ) {
@@ -265,55 +336,71 @@ export class HarborTraffic {
 
 	async _upgradeSailingShip() {
 
-		const targets = this.vessels.filter( ( v ) => v.spec.cc0Model );
-		if ( ! targets.length ) return false;
-		const asset = await loadCC0Model( 'sailing_ship.glb', {
-			name: 'aiSailingShipCC0',
-			scale: 0.72,
-			rotateY: - Math.PI / 2, // maps original +X bowsprit onto HarborTraffic +Z bow
-			preserveY: true,
-			doubleSided: true,
-			underwaterLighting: 'none',
-		} );
-		if ( ! asset ) return false;
-		const shipLampGeo = prepare( cylinder( 0.14, 0.14, 0.32, 8 ), { color: 0xffcf70, rough: 0.2, matrix: mat4( 0, 4.3, - 6.8 ) } );
-		const mergedLamp = mergePrepared( [ shipLampGeo ] );
-		for ( const v of targets ) {
+		try {
 
-			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0SailingShip' } );
-			const lamp = new Mesh( mergedLamp, this.glowMat );
-			lamp.castShadow = false;
-			v.root.add( inst, lamp );
-			v.hullMesh.visible = false;
-			v.glowMesh.visible = false;
+			const targets = this.vessels.filter( ( v ) => v.spec.cc0Model );
+			if ( ! targets.length ) return false;
+			const asset = await loadCC0Model( 'sailing_ship.glb', {
+				name: 'aiSailingShipCC0',
+				scale: 0.72,
+				rotateY: - Math.PI / 2, // maps original +X bowsprit onto HarborTraffic +Z bow
+				preserveY: true,
+				doubleSided: true,
+				underwaterLighting: 'none',
+			} );
+			if ( ! asset ) return false;
+			const shipLampGeo = prepare( cylinder( 0.14, 0.14, 0.32, 8 ), { color: 0xffcf70, rough: 0.2, matrix: mat4( 0, 4.3, - 6.8 ) } );
+			const mergedLamp = mergePrepared( [ shipLampGeo ] );
+			for ( const v of targets ) {
+
+				const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0SailingShip' } );
+				const lamp = new Mesh( mergedLamp, this.glowMat );
+				lamp.castShadow = false;
+				v.root.add( inst, lamp );
+				v.hullMesh.visible = false;
+				v.glowMesh.visible = false;
+
+			}
+			this.cc0Loaded.sailingShip = true;
+			return true;
+
+		} catch {
+
+			return false;
 
 		}
-		this.cc0Loaded.sailingShip = true;
-		return true;
 
 	}
 
 	async _upgradeChannelBuoys() {
 
-		const asset = await loadCC0Model( 'ocean_buoy.glb', {
-			name: 'channelBuoyCC0',
-			scale: 1.25,
-			preserveY: true,
-			emissiveBoost: 0.9,
-			nightEmissive: 4.8,
-			beaconPulse: true,
-			underwaterLighting: 'none',
-		} );
-		if ( ! asset ) return false;
-		for ( const b of this.buoys ) {
+		try {
 
-			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0OceanBuoy' } );
-			b.root.add( inst );
-			b.fallbackMesh.visible = false;
+			const asset = await loadCC0Model( 'ocean_buoy.glb', {
+				name: 'channelBuoyCC0',
+				scale: 1.25,
+				preserveY: true,
+				emissiveBoost: 0.9,
+				nightEmissive: 4.8,
+				beaconPulse: true,
+				underwaterLighting: 'none',
+			} );
+			if ( ! asset ) return false;
+			for ( const b of this.buoys ) {
+
+				const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0OceanBuoy' } );
+				b.root.add( inst );
+				b.fallbackMesh.visible = false;
+
+			}
+			this.cc0Loaded.buoys = true;
+			return true;
+
+		} catch {
+
+			return false;
 
 		}
-		this.cc0Loaded.buoys = true;
-		return true;
 
 	}
 
@@ -396,17 +483,18 @@ export class HarborTraffic {
 				const px = playerBoatPos.x - v.position.x;
 				const pz = playerBoatPos.z - v.position.z;
 				const pd = Math.hypot( px, pz );
-				if ( pd < 34 ) {
+				const avoidRange = v.spec.cc0Model ? 48 : 34;
+				if ( pd < avoidRange ) {
 
 					v.avoiding = true;
 					const awayYaw = Math.atan2( - px, - pz );
 					// Turn smoothly to starboard while opening clearance
-					const blend = Math.max( 0, Math.min( 1, ( 34 - pd ) / 22 ) );
+					const blend = Math.max( 0, Math.min( 1, ( avoidRange - pd ) / 24 ) );
 					let diffA = ( awayYaw - 0.45 ) - desiredYaw;
 					while ( diffA > Math.PI ) diffA -= Math.PI * 2;
 					while ( diffA < - Math.PI ) diffA += Math.PI * 2;
 					desiredYaw += diffA * blend;
-					targetSpeed = v.spec.speed * ( pd < 18 ? 0.45 : 0.72 );
+					targetSpeed = v.spec.speed * ( pd < avoidRange * 0.55 ? 0.45 : 0.72 );
 
 				}
 				// Friendly passing horn salute when sailing near the player
@@ -447,9 +535,10 @@ export class HarborTraffic {
 				if ( v.rippleTimer <= 0 ) {
 
 					v.rippleTimer = 0.55;
-					const bowX = v.position.x + fx * 2.8 * v.spec.scale;
-					const bowZ = v.position.z + fz * 2.8 * v.spec.scale;
-					waterRipples.emit( bowX, bowZ, { amp: 0.24, speed: 2.3, wavelength: 1.05, width: 1.4, life: 3.4, foam: 0.28, startRadius: 0.45 } );
+					const bowReach = v.spec.cc0Model ? 8.2 : 2.8 * v.spec.scale;
+					const bowX = v.position.x + fx * bowReach;
+					const bowZ = v.position.z + fz * bowReach;
+					waterRipples.emit( bowX, bowZ, { amp: v.spec.cc0Model ? 0.34 : 0.24, speed: 2.3, wavelength: 1.05, width: 1.4, life: 3.4, foam: 0.28, startRadius: 0.45 } );
 					if ( this.spray?.emit && camD < 120 ) {
 
 						this._tmp.set( bowX, seaLevel + 0.15, bowZ );
@@ -463,10 +552,11 @@ export class HarborTraffic {
 				if ( v.wakeTimer <= 0 && this.whaleWater?.push ) {
 
 					v.wakeTimer = 1.6;
+					const sternReach = v.spec.cc0Model ? 7.4 : 3.4 * v.spec.scale;
 					this.whaleWater.push( {
-						x: v.position.x - fx * 3.4 * v.spec.scale,
-						z: v.position.z - fz * 3.4 * v.spec.scale,
-						r: 2.2 * v.spec.scale,
+						x: v.position.x - fx * sternReach,
+						z: v.position.z - fz * sternReach,
+						r: v.spec.cc0Model ? 3.8 : 2.2 * v.spec.scale,
 						age: 0,
 						life: 5.5,
 						kind: 'foam',

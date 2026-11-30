@@ -89,7 +89,7 @@ export function navigationInfo( destination, position ) {
 
 export function locationGroup( entry ) {
 
-	if ( [ 'harbor', 'joe', 'marta', 'otto', 'trophyWall', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
+	if ( [ 'harbor', 'joe', 'marta', 'otto', 'trophyWall', 'campfire', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
 	if ( [ 'task', 'story', 'seaJournal', 'expedition', 'voyage', 'radio-event' ].includes( entry.id ) || entry.id.startsWith( 'restore-' ) || entry.id.startsWith( 'survey-route-' ) ) return 'tasks';
 	return 'explore';
 
@@ -145,6 +145,20 @@ export function mapLocations( game ) {
 				? `步行靠近按 G 瞻仰你亲手钓获的 3D 鱼王标本（当前展出 ${ cnt } / 6 尊），破纪录或捕获传奇巨物会自动上墙`
 				: '乔的鱼摊对面木棚 · 钓获大鱼与传奇巨物后，会自动制成 3D 立体标本挂在墙上',
 			color: '#f2c86b',
+		} );
+
+	}
+	if ( game.campfire ) {
+
+		const cf = game.campfire;
+		entries.splice( 4, 0, {
+			id: 'campfire',
+			icon: '火',
+			label: '西滩渔夫篝火营地',
+			x: cf.x,
+			z: cf.z,
+			hint: '步行靠近按 G 围炉歇息（一键跳至黎明/正午/黄昏/深夜并同步潮汐与鱼市）或炭火烤鱼获得「暖胃海风」钓技增益',
+			color: '#ff9c54',
 		} );
 
 	}

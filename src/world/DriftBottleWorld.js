@@ -51,26 +51,34 @@ export class DriftBottleWorld {
 
 	async _upgradeCC0Bottles() {
 
-		const asset = await loadCC0Model( 'drift_bottle.glb', {
-			name: 'driftBottleCC0',
-			normalizeHeight: 0.62,
-			groundOrigin: false,
-			emissiveColor: [ 0.18, 0.88, 0.96 ],
-			emissiveBoost: 0.10,
-			nightEmissive: 0.55,
-			beaconPulse: true,
-			underwaterLighting: 'lite',
-		} );
-		if ( ! asset ) return false;
-		for ( const e of this.entries ) {
+		try {
 
-			const inst = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0DriftBottle' } );
-			e.mesh.add( inst );
-			e.fallbackMesh.visible = false;
+			const asset = await loadCC0Model( 'drift_bottle.glb', {
+				name: 'driftBottleCC0',
+				normalizeHeight: 0.62,
+				groundOrigin: false,
+				emissiveColor: [ 0.18, 0.88, 0.96 ],
+				emissiveBoost: 0.10,
+				nightEmissive: 0.55,
+				beaconPulse: true,
+				underwaterLighting: 'lite',
+			} );
+			if ( ! asset ) return false;
+			for ( const e of this.entries ) {
+
+				const inst = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0DriftBottle' } );
+				e.mesh.add( inst );
+				e.fallbackMesh.visible = false;
+
+			}
+			this.cc0Loaded = true;
+			return true;
+
+		} catch {
+
+			return false;
 
 		}
-		this.cc0Loaded = true;
-		return true;
 
 	}
 
@@ -137,8 +145,8 @@ function buildBottleGeometry() {
 function buildHaloGeometry() {
 
 	const kit = new GeoKit();
-	// Floating cyan-white sea-foam / beacon halo ring around the neck so it's spottable on swells
-	kit.add( 'halo', torus( 0.32, 0.022, 6, 18 ), { color: 0x98f6ff, rough: 0.2, rot: [ Math.PI / 2, 0, 0 ], pos: [ 0, 0.04, 0 ] } );
+	// Luminous sea-glass neck collar hugging the glass bottle cleanly so it shimmers at night without floating rings
+	kit.add( 'halo', torus( 0.058, 0.011, 6, 16 ), { color: 0x98f6ff, rough: 0.2, rot: [ Math.PI / 2, 0, 0 ], pos: [ 0, 0.14, 0 ] } );
 	return kit.merged( 'halo' );
 
 }
