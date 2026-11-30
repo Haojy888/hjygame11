@@ -5,12 +5,12 @@ import { readTexture } from '../src/engine/gpu/Readback.js';
 import { setShadowMap } from '../src/engine/render/wgsl/lighting.js';
 import { FishPortrait } from '../src/game/FishPortrait.js';
 import { GameHUD } from '../src/game/GameHUD.js';
-import { FISH_IDS } from '../src/game/FishTable.js';
+import { ALL_FISH_IDS } from '../src/game/FishTable.js';
 import { readFileSync } from 'node:fs';
 import { parseGLB } from '../src/engine/loaders/GLTF.js';
 
-// The loader supports every catchable species; missing or unprocessed assets must fail here.
-for ( const species of FISH_IDS ) {
+// The loader supports every catchable species (18 regular + 3 offshore legendaries); missing or unprocessed assets must fail here.
+for ( const species of ALL_FISH_IDS ) {
 
 	const file = readFileSync( new URL( '../public/models/fish-realistic/' + species + '.glb', import.meta.url ) );
 	assert.ok( file.length < 12 * 1024 * 1024, species + ': catch portrait exceeds the texture/geometry size budget' );

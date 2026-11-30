@@ -190,16 +190,32 @@ export class Vendor {
 		this._activeTalk = null;
 		this._greetCooldown = 0;
 		this.character = null;
+		this._headProp = null;
+		this._headVec = new Vector3();
 		this.talking = false;
 		this._near = false;
 		if ( character ) this.loadCharacter( character.url, character ).catch( ( e ) => console.warn( 'Vendor: character failed to load', e ) );
 
 	}
 
-	// clips: { idle, talk, greet } clip names in the GLB
-	async loadCharacter( url, { idle = 'idle_neutral_01', talk = 'gestic_talk_relaxed_01', greet = 'wave_01', listen = null } = {} ) {
+	// clips: { idle, talk, greet } clip names in the GLB; optional outfit tint & bone-tracked fisherman hat
+	async loadCharacter( url, { idle = 'idle_neutral_01', talk = 'gestic_talk_relaxed_01', greet = 'wave_01', listen = null, outfit = null, hat = false } = {} ) {
 
-		const model = await SkinnedModel.create( await loadGLB( url ) );
+		const matOpts = outfit ? {
+			materials: () => ( {
+				// Shift clothing/hair palette for distinct islanders while keeping warm skin tones natural
+				surface: /* wgsl */`
+	{
+		let skinMask = smoothstep( 0.08, 0.22, s.albedo.r - s.albedo.b ) * smoothstep( 0.12, 0.45, s.albedo.r );
+		let clothTint = vec3f( ${ outfit[ 0 ].toFixed( 3 ) }, ${ outfit[ 1 ].toFixed( 3 ) }, ${ outfit[ 2 ].toFixed( 3 ) } );
+		let luma = dot( s.albedo, vec3f( 0.299, 0.587, 0.114 ) );
+		let recolored = mix( clothTint * ( 0.45 + luma * 1.15 ), s.albedo * vec3f( 0.96, 0.94, 0.92 ), skinMask );
+		s.albedo = mix( s.albedo, recolored, 0.85 );
+	}
+`,
+			} ),
+		} : {};
+		const model = await SkinnedModel.create( await loadGLB( url ), matOpts );
 		// on land, never under water: no caustics / wave lookups in their shaders
 		for ( const m of model.materials ) m.underwaterLighting = 'lite';
 		this.clips = { idle, talk, greet, listen };
@@ -209,7 +225,7 @@ export class Vendor {
 		// pose right away at t=0 so synthesized locomotion/activity clips derive from the exact idle pose
 		model.update( 0 );
 		addNpcClips( model );
-		// restart at a random idle phase so Joe & Marta don't breathe in lockstep
+		// restart at a random idle phase so islanders don't breathe in lockstep
 		model.play( idle, { fade: 0.01, from: Math.random() * model.clipDuration( idle ) } );
 		model.update( 0 );
 		// one-shot clips (the wave) hand back to the active walk / idle / talk loop
@@ -221,8 +237,30 @@ export class Vendor {
 			model.play( model.clipDuration( next ) > 0 ? next : idle, { fade: 0.45 } );
 
 		};
+		if ( hat ) {
+
+			const hatMesh = new Mesh( buildCaptainHat(), this.material );
+			hatMesh.name = 'VendorHat:' + ( this.id || this.name );
+			hatMesh.castShadow = true;
+			model.group.add( hatMesh );
+			this._headProp = hatMesh;
+			this._syncHeadProp( model );
+
+		}
 		this.character = model;
 		this.setModel( model.group );
+
+	}
+
+	_syncHeadProp( model ) {
+
+		if ( ! this._headProp || ! model?.nodeWorld ) return;
+		const head = model.nodeWorld( 'Bip01 Head', this._headVec );
+		if ( head ) {
+
+			this._headProp.position.set( head.x, head.y + 0.145, head.z + 0.01 );
+
+		}
 
 	}
 
@@ -511,6 +549,7 @@ export class Vendor {
 
 			f.rotation.y = this._yawOff;
 			c.update( dt );
+			this._syncHeadProp( c );
 			return;
 
 		}
@@ -576,6 +615,22 @@ function buildFigure( look = {} ) {
 	add( cylinder( 0.1, 0.115, 0.1, 16 ), { ...HAT, matrix: mat4( 0, 1.7, 0.01 ) } );
 	add( cylinder( 0.26, 0.25, 0.015, 24 ), { ...HAT, matrix: mat4( 0, 1.655, 0.01, - 0.05 ) } );
 	add( cylinder( 0.118, 0.118, 0.025, 16 ), { color: 0x6b3a2a, rough: 0.8, matrix: mat4( 0, 1.67, 0.01 ) } );
+	return mergePrepared( P );
+
+}
+
+// Weathered yellow oilskin Sou'wester fisherman's hat attached to Otto's Bip01 Head bone.
+export function buildCaptainHat() {
+
+	const P = [];
+	const add = ( g, o ) => P.push( prepare( g, o ) );
+	const OILSKIN = { color: 0xd9a830, rough: 0.52, pattern: PAT.cloth };
+	const BAND = { color: 0x1e354a, rough: 0.72, pattern: PAT.cloth };
+	// Rounded crown + sloping rear rain brim (classic North Atlantic Sou'wester)
+	add( cylinder( 0.095, 0.118, 0.105, 16 ), { ...OILSKIN, matrix: mat4( 0, 0.052, - 0.005 ) } );
+	add( sphere( 0.096, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5 ), { ...OILSKIN, matrix: mat4( 0, 0.098, - 0.005, 0, 0, 0, 1, 0.45, 1 ) } );
+	add( cylinder( 0.215, 0.228, 0.016, 20 ), { ...OILSKIN, matrix: mat4( 0, 0.008, - 0.028, 0.14, 0, 0, 0.96, 1, 1.18 ) } );
+	add( cylinder( 0.121, 0.121, 0.024, 16 ), { ...BAND, matrix: mat4( 0, 0.024, - 0.005 ) } );
 	return mergePrepared( P );
 
 }

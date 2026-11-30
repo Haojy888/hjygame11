@@ -89,7 +89,7 @@ export function navigationInfo( destination, position ) {
 
 export function locationGroup( entry ) {
 
-	if ( [ 'harbor', 'joe', 'marta', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
+	if ( [ 'harbor', 'joe', 'marta', 'otto', 'boat', 'player' ].includes( entry.id ) ) return 'harbor';
 	if ( [ 'task', 'story', 'seaJournal', 'expedition', 'voyage', 'radio-event' ].includes( entry.id ) || entry.id.startsWith( 'restore-' ) || entry.id.startsWith( 'survey-route-' ) ) return 'tasks';
 	return 'explore';
 
@@ -123,6 +123,14 @@ export function mapLocations( game ) {
 		{ id: 'marta', icon: '玛', label: `玛尔塔 · 船具店${ martaWhere }`, x: martaPos.x, z: martaPos.z, hint: martaHint, color: '#83ded0' },
 		{ id: 'coast', icon: '1', label: '近岸浅滩', x: 20, z: - 15, color: '#89ded9' },
 	];
+	if ( game.harborElder ) {
+
+		const o = game.harborElder;
+		const oWhere = o.routine ? `（${ o.walking ? '前往' : '' }${ o.routine.placeLabel }）` : '';
+		const oHint = o.routine ? `${ o.routine.phaseLabel }日程 · ${ o.routine.placeLabel }：${ o.routine.activity } · 靠近按 E 查看潮汐预报与海湾秘闻` : '老船工奥托 · 靠近按 E 查看潮汐预报与出钓建议';
+		entries.splice( 3, 0, { id: 'otto', icon: '奥', label: `奥托 · 老船工${ oWhere }`, x: o.position.x, z: o.position.z, hint: oHint, color: '#9fd0ff' } );
+
+	}
 	if ( game.state.isGroundUnlocked( 'reef' ) ) entries.push( { id: 'reef', icon: '2', label: '珊瑚礁钓场', x: WORLD.reef.center.x, z: WORLD.reef.center.z, color: '#89ded9' } );
 	if ( game.state.isGroundUnlocked( 'deep' ) ) entries.push( { id: 'deep', icon: '3', label: '远海深水钓场', x: 55, z: 450, color: '#89ded9' } );
 	if ( game.state.isGroundUnlocked( 'deep' ) ) entries.push( { id: 'abyss', icon: '☉', label: '深海遗迹 · 沉睡古神', x: WORLD.abyss.center.x, z: WORLD.abyss.center.z, underwater: true, color: '#adcfb0' } );

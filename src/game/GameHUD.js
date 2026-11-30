@@ -15,6 +15,7 @@ import { BoatWorkshop, WORKSHOP_CSS } from './BoatWorkshop.js';
 import { SECRET_SITES, secretHint } from './Secrets.js';
 import { SPYGLASS_TARGETS, SPYGLASS_TARGET_IDS, KEEPER_EPILOGUE, isLighthouseKeeperComplete } from './ExplorationLandmarks.js';
 import { DRIFT_BOTTLES, DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
+import { TIDAL_FORAGE_SITES } from './TideSystem.js';
 
 function secretsStatusText( game ) {
 
@@ -523,7 +524,13 @@ export class GameHUD {
 		const focusSelector = focusAttribute ? `[${ focusAttribute }="${ focused.getAttribute( focusAttribute ) }"]`
 			: focused?.tagName === 'SUMMARY' ? [ 'gm-radio', 'gm-cabin', 'gm-station-dialogue', 'gm-restoration', 'gm-secrets', 'gm-bounty-board', 'gm-bait-shop', 'gm-keeper-log', 'gm-marine-survey', 'gm-expedition-dialogue', 'gm-expedition-journal', 'gm-field-guide', 'gm-sea-dialogue', 'gm-sea-journal', 'gm-story-journal', 'gm-journey' ].find( ( cls ) => focused.parentElement?.classList.contains( cls ) ) : null;
 		if ( this.invOpen ) this.renderInventory();
-		if ( this.standOpen ) this.vendor && this.vendor.kind === 'shop' ? this.renderShop() : this.renderStand();
+		if ( this.standOpen ) {
+
+			if ( this.vendor?.kind === 'shop' ) this.renderShop();
+			else if ( this.vendor?.kind === 'elder' ) this.renderElder();
+			else this.renderStand();
+
+		}
 		const journey = panel?.querySelector( 'details.gm-journey' );
 		if ( journey ) journey.open = journeyOpen;
 		const story = panel?.querySelector( 'details.gm-story-journal' );
@@ -1218,9 +1225,7 @@ export class GameHUD {
 				</article>`;
 
 			}
-			const visual = f.legendary
-				? `<div class="gm-fish-silhouette">${ billfishSvg }</div><span class="gm-legend-tag">★ 远海传奇</span>`
-				: `<img src="${ imageBase + k }.png" alt="${ f.name }" width="360" height="170" loading="lazy" decoding="async">`;
+			const visual = `${ f.legendary ? '<span class="gm-legend-tag">★ 远海传奇</span>' : '' }<img src="${ imageBase + k }.png" alt="${ f.name }" width="360" height="170" loading="lazy" decoding="async">`;
 			return `<article class="gm-fish-entry ${ f.legendary ? 'is-legendary' : '' }">${ visual }<b>${ f.name }</b><span>已捕获 ${ v.count } 条 · $${ f.price }/kg</span><span>最大 ${ v.bestKg.toFixed( 2 ) } kg · ${ v.bestCm ?? Math.round( fishLengthCm( k, v.bestKg ) ) } cm</span></article>`;
 
 		} ).join( '' );
@@ -1434,6 +1439,7 @@ export class GameHUD {
 		this.vendor = vendor;
 		this.toggleInventory( false );
 		if ( vendor.kind === 'shop' ) this.renderShop();
+		else if ( vendor.kind === 'elder' ) this.renderElder();
 		else this.renderStand();
 		this.stand.classList.add( 'is-open' );
 		releaseMouse( this.game.app?.input );
@@ -1579,6 +1585,56 @@ GameHUD.prototype.renderBoats = function () {
 	this.stand.querySelector( '[data-shop]' ).onclick = () => { this.boatView = false; this.renderShop(); this.stand.querySelector( '[data-boats]' ).focus(); };
 	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 	for ( const button of this.stand.querySelectorAll( '[data-boat]' ) ) button.onclick = () => this.game.selectBoat( button.dataset.boat );
+
+};
+
+GameHUD.prototype.renderElder = function () {
+
+	const s = this.game.state;
+	const v = this.vendor || { name: '奥托 · 老船工' };
+	const ts = this.game.tideSystem?.state;
+	const dlg = v.getDialogue?.( {
+		hour: this.game.hour,
+		rain: this.game.app?.weather?.rainIntensity ?? this.game.app?.weather?.rainAmount ?? 0,
+		thunderstorm: !! this.game.app?.weather?.thunderstorm,
+		tide: ts?.tide ?? this.game.secrets?.tide ?? 0,
+		walking: !! v.walking,
+	} );
+	const subtitle = dlg?.line || v.greeting || '海风顺得很，有什么想打听的尽管问我。';
+	const routineLine = dlg ? `<div class="gm-order-hint" data-npc-routine>${ dlg.phaseLabel }日程 · ${ dlg.placeLabel || '码头' } · ${ dlg.activity }</div>` : '';
+	const tideCard = ts ? `<article class="gm-bounty-card is-active">
+		<div class="gm-bounty-head"><b>12h25m 月球潮汐预报 · 第 ${ ts.day + 1 } 天（${ ts.springLabel }）</b><span>${ ts.tide >= 0 ? '+' : '' }${ ts.tide.toFixed( 2 ) }m</span></div>
+		<p>当前潮相：${ ts.phaseLabel }（${ ts.trend === 'rising' ? '正在涨潮 ↑，鱼群正向浅滩聚拢' : ts.trend === 'falling' ? '正在退潮 ↓，礁盘渐露' : '平潮转折' }） · 下次${ ts.nextExtreme.label }约在 <b>${ ts.nextExtreme.clock }</b>。</p>
+		<p>${ ts.exposedFlats ? '★ 退潮礁盘已物理露出！按 M 找「贝」标记，步行前往西滩潮池、东岸礁盘等 5 处潮坪按 G 赶海，可获金币与免费鱼饵！' : '当前水位较高，5 处潮间带礁盘淹没在水下；等潮位降至 -0.20m 以下即可步行赶海。' }</p>
+	</article>` : '';
+	const terrain = this.game.app?.terrainData;
+	const tf = s.tidalForage;
+	const doneSet = new Set( ts && tf?.lastCycle === ts.cycleId ? ( tf.collectedInCycle || [] ) : [] );
+	const forageRows = TIDAL_FORAGE_SITES.map( ( site ) => {
+
+		const gY = terrain?.heightAt?.( site.x, site.z ) ?? - 0.15;
+		const exp = ( ts?.tide ?? 0 ) <= gY + 0.10;
+		const status = exp ? ( doneSet.has( site.id ) ? '本潮已拾' : '★ 可赶海' ) : '涨潮淹没';
+		return `<div class="gm-row"><span>${ site.name }<small>${ site.zone }</small></span><span class="gm-kg">${ status }</span><span class="gm-val">+$${ site.reward }</span><span></span></div>`;
+
+	} ).join( '' );
+	const unfoundBottles = DRIFT_BOTTLES.length - ( s.driftBottles?.found?.length || 0 );
+	const tip = this.game.app?.weather?.thunderstorm
+		? '雷暴天大鱼和传奇巨物开口最猛，但驾船记得减油门或按 K 抛锚定船。'
+		: ( this.game.hour >= 20 || this.game.hour < 5 )
+			? '夜间挂上夜光软饵去码头或远海，大海鲢和深海剑鱼最偏爱微光诱惑；船尾浪还会亮起蓝眼泪！'
+			: '抛竿后留意鱼类 AI 的轻口试探——别在浮漂刚微颤时急着抽竿，等彻底黑漂 0.55 秒内刺鱼能立减鱼 15% 体力！';
+	this.stand.innerHTML = `
+		<h2>${ v.name }</h2>
+		<p class="gm-sub">${ subtitle }</p>
+		${ routineLine }
+		<div class="gm-list">
+			${ tideCard }
+			<article class="gm-bounty-card"><div class="gm-bounty-head"><b>老船工出钓指点</b><span>海况情报</span></div><p>${ tip }</p><p>漂流瓶秘闻：海上还有 ${ unfoundBottles } / ${ DRIFT_BOTTLES.length } 只漂流瓶待捞起；已累计赶海 ${ tf?.total || 0 } 次。</p></article>
+			<div class="gm-log"><b>潮间带赶海点状态（每轮 12h25m 退潮刷新）</b>${ forageRows }</div>
+		</div>
+		<div class="gm-foot"><span class="gm-sub">按 M 查看「贝」赶海点与岛民实时位置</span><button class="gm-btn is-ghost" data-close>告辞 (E)</button></div>`;
+	this.stand.querySelector( '[data-close]' ).onclick = () => this.closeStand();
 
 };
 

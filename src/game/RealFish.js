@@ -1,9 +1,9 @@
 import { Color } from '../engine/index.js';
 import { SkinnedModel } from '../engine/render/Skinning.js';
 import { loadGLB } from '../engine/loaders/GLTF.js';
-import { FISH_IDS } from './FishTable.js';
+import { ALL_FISH_IDS } from './FishTable.js';
 
-const SPECIES = new Set( FISH_IDS );
+const SPECIES = new Set( ALL_FISH_IDS );
 const BASE = ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/fish-realistic/';
 
 // Close-up assets only. Loading never changes the portrait's current selection; the next live

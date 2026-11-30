@@ -10,6 +10,7 @@ import { CatchMinigame } from './CatchMinigame.js';
 import { GameState } from './GameState.js';
 import { BOATS } from './Boats.js';
 import { FishingRod } from './FishingRod.js';
+import { Vendor } from './Vendor.js';
 import { FishStand, STAND } from './FishStand.js';
 import { Chandlery, CHANDLERY } from './Chandlery.js';
 import { CatchDisplay } from './CatchDisplay.js';
@@ -32,7 +33,8 @@ import { DRIFT_BOTTLE_TITLE } from './DriftBottles.js';
 import { FishAI } from './FishAI.js';
 import { TideSystem, evaluateReefClearance } from './TideSystem.js';
 import { TidalForageWorld } from '../world/TidalForageWorld.js';
-import { DUSK_BANTER, pickNpcBark } from './NpcRoutine.js';
+import { PierBirds } from '../world/PierBirds.js';
+import { DUSK_BANTER, EVENING_BANTER, pickNpcBark } from './NpcRoutine.js';
 import { G } from '../core/Globals.js';
 
 // how long the catch card stays up unless dismissed (ms)
@@ -57,7 +59,29 @@ export class Game {
 		this.display = new CatchDisplay( { scene: app.scene, stall: this.stand.iceFish() } );
 		this.landing = null; // { species, kg } while the caught fish swings in view
 		this.chandlery = new Chandlery( { scene: app.scene, terrain: app.terrainData, colliders: app.colliders, material: this.stand.material } );
-		this.vendors = [ this.stand.vendor, this.chandlery.vendor ];
+		const ottoY = Math.max( app.terrainData?.heightAt?.( 55, - 60 ) ?? 2.3, app.colliders?.groundHeightAt?.( 55, - 60, 6 ) ?? 2.3 );
+		this.harborElder = new Vendor( {
+			id: 'otto',
+			name: '奥托 · 老船工',
+			kind: 'elder',
+			position: new Vector3( 55, ottoY, - 60 ),
+			yaw: 0.15,
+			radius: 3.1,
+			greeting: '要出海啦？随时可以来问我潮汐时刻、礁盘赶海和海湾秘闻！',
+			material: this.stand.material,
+			stall: { x: 55, y: ottoY, z: - 60, yaw: 0.15, terrain: app.terrainData, colliders: app.colliders },
+			character: {
+				url: ( ( import.meta.env && import.meta.env.BASE_URL ) || '/' ) + 'models/characters/joe.glb',
+				idle: 'idle_look_around_01',
+				talk: 'gestic_talk_relaxed_01',
+				greet: 'wave_01',
+				outfit: [ 0.24, 0.42, 0.62 ], // weathered sea-navy fisherman coat
+				hat: true, // bone-tracked yellow oilskin Sou'wester hat
+			},
+			look: { shirt: 0x264664, trousers: 0x2a323a, apron: 0xd9a830, hat: 0xd9a830, hair: 0xd8d6d0, skin: 0x8f6246 },
+		} );
+		app.scene.add( this.harborElder.group );
+		this.vendors = [ this.stand.vendor, this.chandlery.vendor, this.harborElder ];
 		this.storyWorld = new StoryWorld( app );
 		this.storyWorld.update( this.state.story, this.hour, 0 );
 		// boat upgrades: engine (thrust / top speed) and deck floodlights for night fishing
@@ -80,6 +104,7 @@ export class Game {
 		this.landmarks = new LandmarksController( this );
 		this.driftBottles = new DriftBottleWorld( { scene: app.scene } );
 		this.tidalForage = new TidalForageWorld( { scene: app.scene, terrain: app.terrainData } );
+		this.pierBirds = new PierBirds( { scene: app.scene } );
 		this._driftT = 0;
 		this._barkTimers = { joe: 6, marta: 10, dusk: 3 };
 		this._barkSeq = 0;
@@ -284,6 +309,7 @@ export class Game {
 			const coast = Math.abs( app.terrainData.coastDistance( pos.x, pos.z ).d );
 			if ( coast < 160 ) {
 
+				this.pierBirds?.spookAll?.();
 				app.audio?.hornEcho?.( { nearShore: true } );
 				return 'gull';
 
@@ -393,12 +419,12 @@ export class Game {
 
 		}
 
-		const timers = this._barkTimers || ( this._barkTimers = { joe: 6, marta: 10, dusk: 3 } );
+		const timers = this._barkTimers || ( this._barkTimers = { joe: 6, marta: 10, otto: 8, dusk: 3, evening: 3 } );
 		for ( const k in timers ) if ( timers[ k ] > 0 ) timers[ k ] = Math.max( 0, timers[ k ] - dt );
 		if ( quiet || p.mode !== 'walk' ) return;
 
-		// Special two-NPC dusk sunset beach banter when Joe & Marta are chatting together
-		const joe = this.stand?.vendor, marta = this.chandlery?.vendor;
+		// Two-NPC dusk sunset beach banter (Joe & Marta)
+		const joe = this.stand?.vendor, marta = this.chandlery?.vendor, otto = this.harborElder;
 		if ( joe && marta && joe.routine?.phase === 'dusk' && marta.routine?.phase === 'dusk' && ! joe.walking && ! marta.walking && timers.dusk <= 0 ) {
 
 			const mx = ( joe.position.x + marta.position.x ) * 0.5;
@@ -411,6 +437,25 @@ export class Game {
 				timers.dusk = 48;
 				timers.joe = 30;
 				timers.marta = 30;
+				return;
+
+			}
+
+		}
+
+		// Two-NPC evening village plaza banter under lanterns (Joe & Otto)
+		if ( joe && otto && joe.routine?.phase === 'evening' && otto.routine?.phase === 'evening' && ! joe.walking && ! otto.walking && ( timers.evening ?? 0 ) <= 0 ) {
+
+			const mx = ( joe.position.x + otto.position.x ) * 0.5;
+			const mz = ( joe.position.z + otto.position.z ) * 0.5;
+			if ( Math.hypot( p.position.x - mx, p.position.z - mz ) < 11 ) {
+
+				const pair = EVENING_BANTER[ ( this._barkSeq ++ ) % EVENING_BANTER.length ];
+				this.hud.showBark( pair[ 0 ].speaker, pair[ 0 ].line, 4000 );
+				this._banterQueue = { speaker: pair[ 1 ].speaker, line: pair[ 1 ].line, delay: 3.8 };
+				timers.evening = 48;
+				timers.joe = 30;
+				timers.otto = 30;
 				return;
 
 			}
@@ -1020,6 +1065,7 @@ export class Game {
 		this.landmarks?.update();
 		this.updateDriftBottles( dt );
 		this.updateTidalForage( dt );
+		this.pierBirds?.update( dt, this._driftT || 0, p.mode === 'walk' ? p.position : null );
 
 		// prompts when the player has nothing to say
 		if ( fishingPaused && can && rod.equipped ) p.prompt = this.prompt();
