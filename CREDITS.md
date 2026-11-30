@@ -32,6 +32,17 @@
 - 纹理：Weathered Brown Planks、Weathered Planks、Worn Corrugated Iron、Weathered Peeling Timber
 - 模型：Wooden Crate 01 and 02、Wooden Bucket 01、Fish Knife、Wooden Cutting Board、Lifebuoy、Wooden Lantern 01、Fisherman's Hat、Wooden Table 03、Metal Jerrycan (green)、Plastic Jerrycan、Life Jacket、Metal Toolbox、Wooden Display Shelves 01
 
+## 港湾与航海实扫模型：`public/models/harbor-cc0/`
+
+港口鱼王标本墙、乔的鱼市行情黑板、航道灯浮筒、漂流瓶与远海 AI 双桅古木帆船「信风号」使用了 [Poly Haven](https://polyhaven.com) 的 PBR 模型与纹理，全部采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 发布（经 `scripts/fetch-harbor-cc0.mjs` 将 1K 贴图缩放至 512px JPEG 并打包为紧凑单文件 GLB，异步懒加载并保留离线回退）：
+
+- `ocean_buoy.glb`：Ocean Buoy（港湾与珊瑚礁航道夜间闪光灯浮筒）
+- `standing_chalkboard.glb`：Standing Chalkboard 01（乔鱼摊旁立式鱼市行情黑板）
+- `brass_lantern.glb`：Lantern 01（港口鱼王标本墙双侧古铜防风马灯）
+- `bronze_whale_statue.glb`：Bronze Whale Statue（港口青铜巨鲸纪念雕塑）
+- `drift_bottle.glb`：Wine Bottles 01（提取单只写实玻璃酒瓶用于海面 8 只漂流瓶）
+- `sailing_ship.glb`：Dutch Ship Medium（远海自主巡航双桅木帆船「信风号」）
+
 模型通过 `tools/props/` 简化，纹理也经过缩小。原版招牌使用了 [Permanent Marker](https://fonts.google.com/specimen/Permanent+Marker)（Apache 2.0）、[Cabin Sketch](https://fonts.google.com/specimen/Cabin+Sketch)（SIL OFL 1.1）及 [Oswald](https://fonts.google.com/specimen/Oswald)（SIL OFL 1.1）字体；字体文件及其许可证位于 `tools/props/fonts/`。本地中文版招牌图集由 `tools/props/build-signs-zh.ps1` 使用系统中文字体重绘。详见 [`public/models/props/CREDITS.md`](public/models/props/CREDITS.md)。
 
 中文版加载背景 `public/ui/keyart-zh.png` 使用图像生成工具参照原版截图制作，去除了画面中的英文招牌字样；原版截图仍保留在 `public/ui/`。

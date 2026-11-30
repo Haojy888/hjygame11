@@ -1,18 +1,22 @@
 import { Group, Mesh, Vector3 } from '../engine/index.js';
 import { Material } from '../engine/render/Material.js';
 import { GeoKit, lathe, cylinder, torus } from './boat/GeoKit.js';
+import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
 import { DRIFT_BOTTLES } from '../game/DriftBottles.js';
 
-// Floating procedural sea-glass drift bottles that bob with the tide/swell and softly shimmer
-// at dusk/night so players can spot and scoop them up with G.
+// Floating sea-glass drift bottles that bob with the tide/swell and softly shimmer at dusk/night
+// so players can spot and scoop them up with G. Uses a fast procedural bottle immediately and
+// upgrades seamlessly to the Poly Haven CC0 glass bottle (drift_bottle.glb) once loaded.
 export class DriftBottleWorld {
 
 	constructor( { scene } ) {
 
 		this.group = new Group();
 		this.group.name = 'DriftBottles';
-		const geo = buildBottleGeometry();
-		// Single shared material across all 8 bottles: sea-glass + cork + parchment scroll + subtle night beacon glint
+		this.cc0Loaded = false;
+		const bottleGeo = buildBottleGeometry();
+		const haloGeo = buildHaloGeometry();
+		// Single shared material across all 8 bottles & beacon rings
 		this.material = new Material( {
 			name: '漂流瓶',
 			vertexColors: true,
@@ -29,15 +33,44 @@ export class DriftBottleWorld {
 		} );
 		this.entries = DRIFT_BOTTLES.map( ( b, idx ) => {
 
-			const mesh = new Mesh( geo, this.material );
+			const mesh = new Mesh( haloGeo, this.material );
 			mesh.name = 'DriftBottle:' + b.id;
 			mesh.castShadow = false;
 			mesh.position.set( b.x, 0, b.z );
+			const fallbackMesh = new Mesh( bottleGeo, this.material );
+			fallbackMesh.castShadow = false;
+			mesh.add( fallbackMesh );
 			this.group.add( mesh );
-			return { spec: b, mesh, phase: idx * 1.37 + 0.4, pos: new Vector3( b.x, 0, b.z ) };
+			return { spec: b, mesh, fallbackMesh, phase: idx * 1.37 + 0.4, pos: new Vector3( b.x, 0, b.z ) };
 
 		} );
 		if ( scene ) scene.add( this.group );
+		this.ready = this._upgradeCC0Bottles();
+
+	}
+
+	async _upgradeCC0Bottles() {
+
+		const asset = await loadCC0Model( 'drift_bottle.glb', {
+			name: 'driftBottleCC0',
+			normalizeHeight: 0.62,
+			groundOrigin: false,
+			emissiveColor: [ 0.18, 0.88, 0.96 ],
+			emissiveBoost: 0.10,
+			nightEmissive: 0.55,
+			beaconPulse: true,
+			underwaterLighting: 'lite',
+		} );
+		if ( ! asset ) return false;
+		for ( const e of this.entries ) {
+
+			const inst = instantiateCC0Model( asset, { castShadow: false, receiveShadow: true, name: 'CC0DriftBottle' } );
+			e.mesh.add( inst );
+			e.fallbackMesh.visible = false;
+
+		}
+		this.cc0Loaded = true;
+		return true;
 
 	}
 
@@ -97,8 +130,15 @@ function buildBottleGeometry() {
 	kit.add( 'bottle', lathe( profile, 14 ), { color: 0x3ec4a8, rough: 0.2 } );
 	// Cork stopper
 	kit.add( 'bottle', cylinder( 0.046, 0.04, 0.09, 10 ), { color: 0x9b6e42, rough: 0.85, pos: [ 0, 0.34, 0 ] } );
-	// Floating cyan-white sea-foam / beacon halo ring around the neck so it's spottable on swells
-	kit.add( 'bottle', torus( 0.32, 0.022, 6, 18 ), { color: 0x98f6ff, rough: 0.2, rot: [ Math.PI / 2, 0, 0 ], pos: [ 0, 0.04, 0 ] } );
 	return kit.merged( 'bottle' );
+
+}
+
+function buildHaloGeometry() {
+
+	const kit = new GeoKit();
+	// Floating cyan-white sea-foam / beacon halo ring around the neck so it's spottable on swells
+	kit.add( 'halo', torus( 0.32, 0.022, 6, 18 ), { color: 0x98f6ff, rough: 0.2, rot: [ Math.PI / 2, 0, 0 ], pos: [ 0, 0.04, 0 ] } );
+	return kit.merged( 'halo' );
 
 }

@@ -1,15 +1,23 @@
 import { Group, Mesh, Vector3 } from '../engine/index.js';
 import { standard } from '../materials/Materials.js';
 import { prepare, mergePrepared, box, roundedBox, cylinder, rod, mat4 } from './boat/GeoKit.js';
+import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
 import { waterRipples } from '../ocean/WaterRipples.js';
 
-// Autonomous AI maritime fishing traffic cruising Tidewater Bay & offshore lanes.
-// - 3 distinct sculpted vessels ("海燕号", "礁影号", "远潮号") patrolling verified deep-water
-//   circuits with realistic heave/pitch/roll on waves, glowing dusk/night port/starboard/masthead
-//   navigation lights, trailing bow spray & ripples, COLREGs starboard collision avoidance around
-//   the player's boat, and friendly foghorn salutes / replies.
+// Autonomous AI maritime fishing traffic & CC0 channel beacon buoys cruising Tidewater Bay:
+// - 3 sculpted local fishing vessels ("海燕号", "礁影号", "远潮号") + 1 classic CC0 wooden sailing
+//   vessel ("信风号", Poly Haven dutch_ship_medium.glb) patrolling verified deep-water circuits
+//   with realistic heave/pitch/roll on waves, glowing dusk/night nav lights, bow spray & ripples,
+//   COLREGs starboard avoidance around the player's boat, and friendly foghorn salutes / replies.
+// - 2 bobbing CC0 marine channel beacon buoys ("东港航道灯浮", "珊瑚礁外沿灯浮", Poly Haven
+//   ocean_buoy.glb) marking harbor approaches with rhythmic flashing night lights.
 
 const V = ( x, y, z ) => new Vector3( x, y, z );
+
+export const HARBOR_BUOYS = [
+	{ id: 'harbor-channel', name: '东港航道灯浮', x: 68, z: 22, phase: 0.4 },
+	{ id: 'reef-outer', name: '珊瑚礁外沿灯浮', x: - 42, z: 132, phase: 2.1 },
+];
 
 export const AI_VESSEL_ROUTES = [
 	{
@@ -52,6 +60,21 @@ export const AI_VESSEL_ROUTES = [
 		gantry: true,
 		waypoints: [
 			[ 110, 240 ], [ 210, 320 ], [ 140, 420 ], [ - 60, 380 ], [ - 150, 295 ], [ 20, 245 ],
+		],
+	},
+	{
+		id: 'tradewind',
+		name: '信风号',
+		role: '远海双桅古木帆船',
+		scale: 1.0,
+		speed: 4.2,
+		hullColor: 0x5c3c24,
+		stripeColor: 0xcba14a,
+		cabinColor: 0xefe7d6,
+		gantry: false,
+		cc0Model: 'sailing_ship.glb',
+		waypoints: [
+			[ 175, 290 ], [ 270, 385 ], [ 180, 480 ], [ - 45, 455 ], [ - 185, 355 ], [ - 75, 265 ], [ 85, 250 ],
 		],
 	},
 ];
@@ -131,6 +154,17 @@ function buildAiBoatGlowGeometry() {
 
 }
 
+function buildBuoyFallbackGeometry() {
+
+	const P = [];
+	const add = ( g, o ) => P.push( prepare( g, o ) );
+	add( cylinder( 0.52, 0.56, 0.65, 10 ), { color: 0xb83424, rough: 0.45, matrix: mat4( 0, 0.05, 0 ) } );
+	add( cylinder( 0.24, 0.36, 1.35, 8 ), { color: 0xd9d5c8, rough: 0.5, matrix: mat4( 0, 1.05, 0 ) } );
+	add( cylinder( 0.14, 0.14, 0.22, 8 ), { color: 0xffd26a, rough: 0.2, matrix: mat4( 0, 1.82, 0 ) } );
+	return mergePrepared( P );
+
+}
+
 export class HarborTraffic {
 
 	constructor( { scene, spray = null, whaleWater = null, audio = null, onToast = null } = {} ) {
@@ -145,6 +179,7 @@ export class HarborTraffic {
 		this._pendingReply = null;
 		this._tmp = new Vector3();
 		this._vel = new Vector3();
+		this.cc0Loaded = { sailingShip: false, buoys: false };
 
 		this.hullMat = standard( {
 			name: 'aiTrafficBoat',
@@ -190,6 +225,8 @@ export class HarborTraffic {
 			return {
 				spec,
 				root,
+				hullMesh,
+				glowMesh,
 				position: pos,
 				yaw,
 				speed: spec.speed,
@@ -202,7 +239,81 @@ export class HarborTraffic {
 			};
 
 		} );
+
+		// 2 bobbing channel beacon buoys (immediate lightweight proxy upgraded to CC0 ocean_buoy.glb)
+		const buoyGeo = buildBuoyFallbackGeometry();
+		this.buoys = HARBOR_BUOYS.map( ( spec ) => {
+
+			const root = new Group();
+			root.name = 'ChannelBuoy:' + spec.id;
+			root.position.set( spec.x, 0, spec.z );
+			const fallbackMesh = new Mesh( buoyGeo, this.hullMat );
+			fallbackMesh.castShadow = true;
+			root.add( fallbackMesh );
+			this.group.add( root );
+			return { spec, root, fallbackMesh, rippleTimer: spec.phase * 0.4 };
+
+		} );
+
 		if ( scene ) scene.add( this.group );
+		this.ready = Promise.allSettled( [
+			this._upgradeSailingShip(),
+			this._upgradeChannelBuoys(),
+		] );
+
+	}
+
+	async _upgradeSailingShip() {
+
+		const targets = this.vessels.filter( ( v ) => v.spec.cc0Model );
+		if ( ! targets.length ) return false;
+		const asset = await loadCC0Model( 'sailing_ship.glb', {
+			name: 'aiSailingShipCC0',
+			scale: 0.72,
+			rotateY: - Math.PI / 2, // maps original +X bowsprit onto HarborTraffic +Z bow
+			preserveY: true,
+			doubleSided: true,
+			underwaterLighting: 'none',
+		} );
+		if ( ! asset ) return false;
+		const shipLampGeo = prepare( cylinder( 0.14, 0.14, 0.32, 8 ), { color: 0xffcf70, rough: 0.2, matrix: mat4( 0, 4.3, - 6.8 ) } );
+		const mergedLamp = mergePrepared( [ shipLampGeo ] );
+		for ( const v of targets ) {
+
+			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0SailingShip' } );
+			const lamp = new Mesh( mergedLamp, this.glowMat );
+			lamp.castShadow = false;
+			v.root.add( inst, lamp );
+			v.hullMesh.visible = false;
+			v.glowMesh.visible = false;
+
+		}
+		this.cc0Loaded.sailingShip = true;
+		return true;
+
+	}
+
+	async _upgradeChannelBuoys() {
+
+		const asset = await loadCC0Model( 'ocean_buoy.glb', {
+			name: 'channelBuoyCC0',
+			scale: 1.25,
+			preserveY: true,
+			emissiveBoost: 0.9,
+			nightEmissive: 4.8,
+			beaconPulse: true,
+			underwaterLighting: 'none',
+		} );
+		if ( ! asset ) return false;
+		for ( const b of this.buoys ) {
+
+			const inst = instantiateCC0Model( asset, { castShadow: true, receiveShadow: true, name: 'CC0OceanBuoy' } );
+			b.root.add( inst );
+			b.fallbackMesh.visible = false;
+
+		}
+		this.cc0Loaded.buoys = true;
+		return true;
 
 	}
 
@@ -361,6 +472,30 @@ export class HarborTraffic {
 						kind: 'foam',
 						peak: 0.48,
 					} );
+
+				}
+
+			}
+
+		}
+
+		// Bobbing marine channel beacon buoys synced with seaLevel & wave swell
+		for ( const b of this.buoys ) {
+
+			const ph = this.t * 1.45 + b.spec.phase;
+			const heave = Math.sin( ph ) * 0.18 * waveScale;
+			const tiltX = Math.cos( ph * 0.92 ) * 0.11 * waveScale;
+			const tiltZ = Math.sin( ph * 1.13 ) * 0.12 * waveScale;
+			b.root.position.set( b.spec.x, seaLevel + heave, b.spec.z );
+			b.root.rotation.set( tiltX, b.spec.phase + Math.sin( this.t * 0.2 + b.spec.phase ) * 0.18, tiltZ );
+			const camD = cameraPos ? Math.hypot( cameraPos.x - b.spec.x, cameraPos.z - b.spec.z ) : 999;
+			if ( camD < 95 && step > 0 ) {
+
+				b.rippleTimer -= step;
+				if ( b.rippleTimer <= 0 ) {
+
+					b.rippleTimer = 1.85;
+					waterRipples.emit( b.spec.x, b.spec.z, { amp: 0.16, speed: 1.9, wavelength: 0.95, width: 1.1, life: 2.8, foam: 0.16, startRadius: 0.65 } );
 
 				}
 
