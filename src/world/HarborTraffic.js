@@ -3,6 +3,9 @@ import { standard } from '../materials/Materials.js';
 import { prepare, mergePrepared, box, roundedBox, cylinder, rod, mat4 } from './boat/GeoKit.js';
 import { loadCC0Model, instantiateCC0Model } from './CC0AssetLoader.js';
 import { waterRipples } from '../ocean/WaterRipples.js';
+import { WORLD } from './WorldLayout.js';
+import { LIGHTHOUSE } from '../game/ExplorationLandmarks.js';
+import { STATION, BUOY } from '../game/Voyage.js';
 
 // Autonomous AI maritime fishing traffic & CC0 channel beacon buoys cruising Tidewater Bay:
 // - 3 sculpted local fishing vessels ("海燕号", "礁影号", "远潮号") + 1 classic CC0 wooden sailing
@@ -17,6 +20,16 @@ const V = ( x, y, z ) => new Vector3( x, y, z );
 export const HARBOR_BUOYS = [
 	{ id: 'harbor-channel', name: '东港出海口灯浮', x: 76, z: 56, phase: 0.4 },
 	{ id: 'reef-outer', name: '珊瑚礁外沿灯浮', x: - 42, z: 132, phase: 2.1 },
+];
+
+// Fixed maritime hazards AI vessels also avoid when evading the player so they can never be herded into structures
+const SEA_HAZARDS = [
+	{ x: WORLD.pier.x, z: 36.5, r: 20 },
+	{ x: LIGHTHOUSE.x, z: LIGHTHOUSE.z, r: 28 },
+	{ x: STATION.x, z: STATION.z, r: 22 },
+	{ x: BUOY.x, z: BUOY.z, r: 8 },
+	...HARBOR_BUOYS.map( ( b ) => ( { x: b.x, z: b.z, r: 8 } ) ),
+	...[ [ - 155, 185 ], [ - 182, 218 ], [ 76, 193 ], [ 152, 290 ] ].map( ( [ x, z ] ) => ( { x, z, r: 8 } ) ),
 ];
 
 // Verified obstacle-free deep-water circuits (every route maintains >= 13.5 m clearance from ALL
@@ -241,13 +254,14 @@ function buildBuoyFallbackGeometry() {
 
 export class HarborTraffic {
 
-	constructor( { scene, spray = null, whaleWater = null, audio = null, onToast = null, colliders = null } = {} ) {
+	constructor( { scene, spray = null, whaleWater = null, audio = null, onToast = null, colliders = null, terrain = null } = {} ) {
 
 		this.spray = spray;
 		this.whaleWater = whaleWater;
 		this.audio = audio;
 		this.onToast = onToast;
 		this.colliders = colliders;
+		this.terrain = terrain;
 		this.group = new Group();
 		this.group.name = 'HarborTraffic';
 		this.t = 0;
@@ -561,12 +575,43 @@ export class HarborTraffic {
 				applyAvoid( other.position.x, other.position.z, shipRange );
 
 			}
+			// Keep away from fixed maritime structures (pier, lighthouse, observatory, buoys) even while evading the player
+			for ( const hz of SEA_HAZARDS ) {
+
+				applyAvoid( hz.x, hz.z, hz.r + ( v.spec.cc0Model ? 12 : 6 ) );
+
+			}
+			// Terrain depth guard: steer smoothly back toward deep water so a player can never herd an AI vessel onto the beach or reef
+			const minSafeDepth = v.spec.cc0Model ? 5.2 : 3.6;
+			let depthSteer = false;
+			if ( this.terrain?.heightAt ) {
+
+				const probeD = ( yawA, dist ) => seaLevel - this.terrain.heightAt( v.position.x + Math.sin( yawA ) * dist, v.position.z + Math.cos( yawA ) * dist );
+				const look1 = v.spec.cc0Model ? 24 : 16, look2 = v.spec.cc0Model ? 42 : 28;
+				const aheadDepth = Math.min( probeD( desiredYaw, look1 ), probeD( desiredYaw, look2 ) );
+				if ( aheadDepth < minSafeDepth ) {
+
+					depthSteer = true;
+					let bestYaw = desiredYaw, bestDepth = aheadDepth;
+					for ( const off of [ 0.55, - 0.55, 1.15, - 1.15, 1.85, - 1.85, Math.PI ] ) {
+
+						const cand = desiredYaw + off;
+						const cd = Math.min( probeD( cand, look1 ), probeD( cand, look2 ) );
+						if ( cd > bestDepth ) { bestDepth = cd; bestYaw = cand; }
+
+					}
+					desiredYaw = bestYaw;
+					if ( aheadDepth < 2.6 ) targetSpeed = Math.min( targetSpeed, v.spec.speed * 0.45 );
+
+				}
+
+			}
 
 			// Smooth maritime rudder turn rate & speed inertia
 			let dyaw = desiredYaw - v.yaw;
 			while ( dyaw > Math.PI ) dyaw -= Math.PI * 2;
 			while ( dyaw < - Math.PI ) dyaw += Math.PI * 2;
-			const maxTurn = ( emergencyBrake ? 0.95 : 0.52 ) * step;
+			const maxTurn = ( emergencyBrake || depthSteer ? 1.15 : 0.52 ) * step;
 			v.yaw += Math.max( - maxTurn, Math.min( maxTurn, dyaw ) );
 			const speedRate = emergencyBrake ? 8.5 : 2.2;
 			v.speed += ( targetSpeed - v.speed ) * ( 1 - Math.exp( - step * speedRate ) );
@@ -574,6 +619,19 @@ export class HarborTraffic {
 			const fx = Math.sin( v.yaw ), fz = Math.cos( v.yaw );
 			let stepX = fx * v.speed * step;
 			let stepZ = fz * v.speed * step;
+			// Hard shallow-water barrier: never allow an AI vessel to step into shoals/beach shallower than 2.6 m
+			if ( this.terrain?.heightAt && ( stepX !== 0 || stepZ !== 0 ) ) {
+
+				const curDepth = seaLevel - this.terrain.heightAt( v.position.x, v.position.z );
+				const nextDepth = seaLevel - this.terrain.heightAt( v.position.x + stepX, v.position.z + stepZ );
+				if ( nextDepth < 2.8 && nextDepth < curDepth ) {
+
+					stepX = 0;
+					stepZ = 0;
+
+				}
+
+			}
 			// Hard hull-envelope guard: never advance deeper into the player's boat hull
 			if ( playerBoatPos && ( stepX !== 0 || stepZ !== 0 ) ) {
 

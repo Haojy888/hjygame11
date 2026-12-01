@@ -141,8 +141,18 @@ export class Minimap {
 		};
 
 		this.markers = [
-			{ id: 'joe', ...mk( 'joe', ICON.fish ), pos: () => ( { x: STAND.x, z: STAND.z } ) },
-			{ id: 'marta', ...mk( 'marta', ICON.anchor ), pos: () => ( { x: CHANDLERY.x, z: CHANDLERY.z } ) },
+			{ id: 'joe', ...mk( 'joe', ICON.fish ), pos: () => {
+
+				const p = game.stand?.vendor?.position;
+				return p ? { x: p.x, z: p.z } : { x: STAND.x, z: STAND.z };
+
+			} },
+			{ id: 'marta', ...mk( 'marta', ICON.anchor ), pos: () => {
+
+				const p = game.chandlery?.vendor?.position;
+				return p ? { x: p.x, z: p.z } : { x: CHANDLERY.x, z: CHANDLERY.z };
+
+			} },
 			{ id: 'boat', ...mk( 'boat', ICON.boat ), pos: () => {
 
 				const b = game.app.boatCtl;
@@ -154,7 +164,7 @@ export class Minimap {
 				return p.mode === 'boat' || p.mode === 'deck';
 
 			} },
-			{ id: 'task', ...mk( 'task', '◇' ), pos: () => this._goalPos },
+			{ id: 'task', ...mk( 'task', '◇' ), pos: () => this._goalIsJoe ? ( game.stand?.vendor?.position || STAND ) : this._goalPos },
 			{ id: 'story', ...mk( 'story', '☆' ), pos: () => game.storyTarget },
 			{ id: 'seaJournal', ...mk( 'seaJournal', '◎' ), pos: () => game.seaJournalTarget },
 			{ id: 'expedition', ...mk( 'expedition', '⚓' ), pos: () => game.expeditionTarget },
@@ -204,8 +214,10 @@ export class Minimap {
 		const state = this.game.state, order = state.currentOrder;
 		const bounty = ! order ? state.activeBounty : null;
 		this._goalPos = null;
+		this._goalIsJoe = false;
 		this.goalLabel.hidden = ! order && ! bounty;
 		if ( ! order && ! bounty ) return;
+		const joePos = this.game.stand?.vendor?.position || STAND;
 		const spots = {
 			pier: { x: WORLD.pier.x, z: WORLD.pier.zEnd + 3 },
 			shallows: { x: 20, z: - 15 },
@@ -218,16 +230,18 @@ export class Minimap {
 			const spot = order.species === 'mullet' ? spots.shallows
 				: order.chapter === 1 ? spots.reef
 					: [ 'redSnapper', 'tuna', 'mahi' ].includes( order.species ) ? spots.deep : spots.pier;
-			this._goalPos = ready ? { x: STAND.x, z: STAND.z } : spot;
-			this.goalLabel.textContent = ready ? '◇ 渔获已齐 · 返回乔的鱼摊' : '◇ 当前任务 · 推荐钓点';
+			this._goalIsJoe = ready;
+			this._goalPos = ready ? { x: joePos.x, z: joePos.z } : spot;
+			this.goalLabel.textContent = ready ? '◇ 渔获已齐 · 返回找乔交付' : '◇ 当前任务 · 推荐钓点';
 			return;
 
 		}
 		const ready = ( state.bounties?.delivered || 0 ) + state.inventory.filter( ( f ) => matchesBounty( bounty, f ) ).length >= bounty.count;
 		const hab = FISH[ bounty.species ]?.habitat || {};
 		const spot = hab.deep ? spots.deep : hab.reef ? spots.reef : hab.shallows && ! hab.pier ? spots.shallows : spots.pier;
-		this._goalPos = ready ? { x: STAND.x, z: STAND.z } : spot;
-		this.goalLabel.textContent = ready ? '◇ 悬赏已齐 · 返回乔的鱼摊' : `◇ 悬赏 · ${ bounty.title }`;
+		this._goalIsJoe = ready;
+		this._goalPos = ready ? { x: joePos.x, z: joePos.z } : spot;
+		this.goalLabel.textContent = ready ? '◇ 悬赏已齐 · 返回找乔结算' : `◇ 悬赏 · ${ bounty.title }`;
 
 	}
 

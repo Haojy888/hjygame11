@@ -116,7 +116,7 @@ export class Game {
 		this.mealBuff = { remaining: 0, fishName: '' };
 		this.trophyWall.updateMarketBoard( this.marketReport() );
 		this._driftT = 0;
-		this._barkTimers = { joe: 6, marta: 10, dusk: 3 };
+		this._barkTimers = { joe: 6, marta: 10, otto: 8, dusk: 3, evening: 3 };
 		this._barkSeq = 0;
 		this._banterQueue = null;
 		this._reefWarnCd = 0;
@@ -124,7 +124,7 @@ export class Game {
 		this._caveVisits = 0;
 		if ( app.player ) {
 
-			app.player.onCruiseChange = ( on ) => this.toast( on ? '定速保向巡航已开启 · 轻触 WASD 或再按 C 解除' : '巡航已解除', 2200 );
+			app.player.onCruiseChange = ( on ) => this.toast( on ? '定速保向巡航已开启 · 轻触 WASD 或再按 C 解除' : ( this.app.boatCtl?.fuelEmpty ? '燃油耗尽 · 无法开启巡航，请到玛尔塔船具店加油' : '巡航已解除' ), 2200 );
 			app.player.onAnchorToggle = () => this.toggleAnchor();
 			app.player.onAnchorAutoRaise = () => {
 
@@ -456,7 +456,9 @@ export class Game {
 
 		}
 		this.app?.updateSun?.();
+		this.secrets?.prepare?.( 0 );
 		this.trophyWall?.updateMarketBoard?.( this.marketReport() );
+		this.app?.ui?.ui?.refresh?.();
 		this.hud?.closeStand?.();
 		const ts = this.tideSystem?.state;
 		const tideNote = ts ? ` · 当前潮位 ${ ts.tide >= 0 ? '+' : '' }${ ts.tide.toFixed( 2 ) }m（${ ts.phaseLabel }）` : '';
@@ -605,6 +607,7 @@ export class Game {
 		if ( l > 0 ) {
 
 			this._fuelOut = false;
+			if ( this.app?.boatCtl ) this.app.boatCtl.fuelEmpty = false;
 			this.toast( `已加油 · ${ l.toFixed( 0 ) } 升` );
 
 		}
@@ -1015,8 +1018,9 @@ export class Game {
 		}
 
 		this.updateRescue( dt );
+		const modalBlocked = !! ( this.worldMap?.open || ui?._start || ui?.helpOpen || ui?._photo || this.guide?.open || this.hud?.workshop?.isOpen );
 		const can = this.canFish;
-		if ( inp.hit( 'KeyR' ) && can && ! this.fight ) {
+		if ( inp.hit( 'KeyR' ) && can && ! this.fight && ! modalBlocked && ! this.hud?.invOpen && ! this.hud?.standOpen ) {
 
 			rod.equip( ! rod.equipped );
 			if ( ! rod.equipped ) this.cancelLine();
@@ -1032,7 +1036,7 @@ export class Game {
 
 		}
 
-		if ( this.hud && ( inp.hit( 'KeyI' ) || inp.hit( 'Tab' ) ) ) this.hud.toggleInventory();
+		if ( this.hud && ( inp.hit( 'KeyI' ) || inp.hit( 'Tab' ) ) && ( this.hud.invOpen || ! modalBlocked ) ) this.hud.toggleInventory();
 		if ( this.hud && inp.hit( 'Escape' ) ) {
 
 			this.hud.toggleInventory( false );
@@ -1339,11 +1343,13 @@ export class Game {
 
 		const app = this.app, b = app.boatCtl, p = app.player, s = this.state;
 		const stats = s.stats;
+		if ( b ) b.fuelEmpty = s.fuelL <= 0;
 		if ( b.driven ) {
 
 			const left = s.burn( fuelBurn( b.rpm ) * stats.fuelBurnMul * dt );
 			if ( left <= 0 ) {
 
+				b.fuelEmpty = true;
 				b.throttle = 0;
 				b.cruiseActive = false;
 				if ( ! this._fuelOut ) this.toast( '燃油耗尽 · 请到船屋旁的船具店购买柴油', 4000 );
@@ -1387,10 +1393,13 @@ export class Game {
 	updateVendors( inp, p ) {
 
 		const hud = this.hud;
+		const app = this.app, ui = app.ui?.ui;
 		let near = null;
 		if ( p.mode === 'walk' ) for ( const v of this.vendors ) if ( v.inRange( p.position ) ) near = v;
 		for ( const v of this.vendors ) v.talking = !! ( hud && hud.standOpen && hud.vendor === v );
 		if ( hud && hud.standOpen && hud.vendor?.kind !== 'trophy' && hud.vendor?.kind !== 'campfire' && ( ! near || near !== hud.vendor ) ) hud.closeStand();
+		if ( app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?._photo || ui?._start || this.guide?.open
+			|| hud?.invOpen || this.rescueHold > 0 || inp.enabled === false || inp.focused === false || inp.interrupted ) return;
 		if ( ! near ) {
 
 			if ( p.mode === 'walk' && ! p.prompt && ! this.fight && ! this._cardDismissed && ! ( hud && hud.catchOpen ) ) {

@@ -548,6 +548,7 @@ export class TrophyWall {
 		if ( ! pos ) return false;
 		const dx = pos.x - this.x;
 		const dz = pos.z - this.z;
+		if ( Number.isFinite( pos.y ) && Math.abs( pos.y - this.y ) > 3.0 ) return false;
 		return dx * dx + dz * dz < 3.8 * 3.8;
 
 	}

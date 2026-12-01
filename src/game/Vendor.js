@@ -194,6 +194,9 @@ export class Vendor {
 		this._headVec = new Vector3();
 		this.talking = false;
 		this._near = false;
+		this._collider = stall?.colliders?.addCylinder
+			? stall.colliders.addCylinder( position.x, position.z, 0.32, position.y, position.y + 1.8, { solid: kind === 'elder', occludes: false, tag: 'npc' } )
+			: null;
 		if ( character ) {
 
 			// Hide blocky procedural stand-in while real Rocketbox GLB loads; reveal only if all retries fail.
@@ -365,6 +368,14 @@ export class Vendor {
 
 	}
 
+	_syncCollider() {
+
+		if ( ! this._collider || ! this.stall?.colliders?.updateCylinder ) return;
+		this._collider.solid = ! this.atStall || this.kind === 'elder';
+		this.stall.colliders.updateCylinder( this._collider, this.position.x, this.position.z, this.position.y, this.position.y + 1.8 );
+
+	}
+
 	applyRoutine( env, forceSnap = false ) {
 
 		if ( ! this.id ) return null;
@@ -394,6 +405,7 @@ export class Vendor {
 			this.path = [];
 			this.walking = false;
 			this.atStall = !! r.atStall;
+			this._syncCollider();
 			return r;
 
 		}
@@ -405,6 +417,7 @@ export class Vendor {
 			this.path = [];
 			this.walking = false;
 			this.atStall = !! r.atStall;
+			this._syncCollider();
 			return r;
 
 		}
@@ -499,6 +512,7 @@ export class Vendor {
 			}
 			this.group.position.copy( this.position );
 			this.group.rotation.y = this.yaw;
+			this._syncCollider();
 
 		} else if ( this._targetPos && this.position && ! this.path.length ) {
 
@@ -508,6 +522,7 @@ export class Vendor {
 			this.group.position.copy( this.position );
 			this.yaw += wrapAngle( this._targetYaw - this.yaw ) * kPos;
 			this.group.rotation.y = this.yaw;
+			this._syncCollider();
 
 		}
 

@@ -404,6 +404,7 @@ export class HarborCampfire {
 		if ( ! pos ) return false;
 		const dx = pos.x - this.x;
 		const dz = pos.z - this.z;
+		if ( Number.isFinite( pos.y ) && Math.abs( pos.y - this.y ) > 3.0 ) return false;
 		return dx * dx + dz * dz < 3.9 * 3.9;
 
 	}

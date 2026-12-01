@@ -730,6 +730,69 @@ for ( const [ slotName, routine, minAxisDist, axisX ] of [
 
 }
 
+// 7i. Additional hardening regressions: AI herding depth guard, NPC solid cylinder, fuel-empty cruise/RPM lock,
+//     vertical range guards on TrophyWall/Campfire, and save-import missing-ID NaN sanitization
+{
+
+	// AI vessel cannot be herded into shallow water or dry beach by a chasing player boat
+	const herdColliders = new Colliders();
+	const herdTraffic = new HarborTraffic( { scene: new Scene(), colliders: herdColliders, terrain: td } );
+	const p0 = herdTraffic.vessels[ 0 ];
+	p0.position.set( 55, 0, 72 );
+	p0.yaw = Math.PI;
+	let minHerdDepth = Infinity;
+	for ( let i = 0; i < 600; i ++ ) {
+
+		const chaser = new Vector3( p0.position.x - 8, 0, p0.position.z + 16 );
+		herdTraffic.update( 0.05, { seaLevel: 0, playerBoatPos: chaser } );
+		minHerdDepth = Math.min( minHerdDepth, - td.heightAt( p0.position.x, p0.position.z ) );
+
+	}
+	assert.ok( minHerdDepth >= 3.0, `chased AI vessel stays in deep water and never beaches (minDepth=${ minHerdDepth.toFixed( 2 ) }m)` );
+
+	// Dynamic NPC solid cylinder blocks player clipping through Otto on open sand, and activates for Joe when away from stall
+	const npcColliders = new Colliders();
+	const ottoNpc = new Vendor( {
+		id: 'otto', name: '奥托', kind: 'elder',
+		position: new Vector3( 51.6, 1.6, - 64.8 ), yaw: 0.72,
+		stall: { x: 51.6, y: 1.6, z: - 64.8, yaw: 0.72, terrain: td, colliders: npcColliders },
+	} );
+	const playerWalk = new Vector3( 51.6, 1.6, - 64.8 );
+	assert.equal( npcColliders.resolveCapsule( playerWalk, 0.3, 1.75, 0.35 ), true, 'player capsule collides solidly with Otto NPC' );
+	assert.ok( Math.hypot( playerWalk.x - ottoNpc.position.x, playerWalk.z - ottoNpc.position.z ) >= 0.60, 'player pushed cleanly outside Otto collider' );
+
+	// Fuel-empty BoatController rejects cruise control, clamps throttle, and lets engine RPM spool down to 0
+	const dryModel = new BoatModel();
+	const dryQuery = {
+		count: 1, cpuValid: true, version: 1, resultTime: 0, latency: 0.016,
+		points: new Float32Array( 256 ), cpu: new Float32Array( 256 ), resultInputs: new Float32Array( 256 ),
+		allocate( _n, count ) { const s = this.count; this.count += count; return s; },
+		setPoint() {},
+	};
+	const dryBoat = new BoatController( { model: dryModel, query: dryQuery, terrain: { heightAt: () => - 30 }, colliders: new Colliders() } );
+	dryBoat.driven = true; dryBoat.moored = false; dryBoat.hasWater = true; dryBoat.rpm = 0.7; dryBoat.fuelEmpty = true;
+	assert.equal( dryBoat.setCruise( true ), false, 'cruise control refuses to engage when fuel tank is empty' );
+	dryBoat.setInput( 1, 0, 0.1 );
+	assert.equal( dryBoat.throttleTarget, 0, 'throttle target forced to 0 when fuelEmpty is true' );
+	for ( let i = 0; i < 60; i ++ ) dryBoat.update( 0.1 );
+	assert.ok( dryBoat.rpm < 0.02, `empty-tank engine RPM drops to 0 instead of idling (got ${ dryBoat.rpm.toFixed( 3 ) })` );
+	dryModel.dispose();
+
+	// Vertical height bounds on TrophyWall & Campfire inRange
+	assert.equal( trophyWall.inRange( new Vector3( TROPHY_WALL.x, trophyWall.y + 6.0, TROPHY_WALL.z ) ), false, 'TrophyWall.inRange rejects elevated vertical mismatch' );
+	assert.equal( campfire.inRange( new Vector3( CAMPFIRE.x, campfire.y + 6.0, CAMPFIRE.z ) ), false, 'Campfire.inRange rejects elevated vertical mismatch' );
+
+	// Corrupted save import with missing fish.id / negative money never poisons _nextId with NaN
+	const badSave = new GameState( null );
+	assert.equal( badSave.fromJSON( { v: 2, money: - 50, inventory: [ { species: 'grunt', kg: 0.9 }, { species: 'tuna', kg: - 2 } ] } ), true );
+	assert.equal( badSave.money, 0, 'negative saved money clamped to 0' );
+	assert.equal( badSave.inventory.length, 1, 'non-positive fish weight filtered out on load' );
+	assert.ok( Number.isSafeInteger( badSave.inventory[ 0 ].id ) && badSave.inventory[ 0 ].id >= 1, 'missing fish.id assigned a valid integer ID' );
+	const newCatch = badSave.addFish( 'yellowtail', 1.2, 10 );
+	assert.ok( Number.isSafeInteger( newCatch.id ) && newCatch.id > badSave.inventory[ 0 ].id, 'subsequent catch gets valid monotonic ID (never NaN)' );
+
+}
+
 assert.deepEqual( errors, [], `zero WebGPU validation errors (got: ${ errors.join( '; ' ) })` );
 console.log( `harbor-living-world OK (ripple slope=${ maxSlope.toFixed( 3 ) }, 10/10 CC0 PBR GLBs rendered, 4 AI vessels + 2 buoys + campfire, storm tuna +55%, 6/6 3D trophies mounted, full-world + 120Hz marine anti-clipping 100% PASS, 0 GPU errors)` );
 process.exit( 0 );

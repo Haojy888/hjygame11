@@ -820,10 +820,18 @@ export class GameState {
 	fromJSON( d ) {
 
 		if ( ! d || ! [ 1, 2 ].includes( d.v ) ) return false;
-		this.money = Number.isFinite( d.money ) ? d.money : 0;
-		this.inventory = Array.isArray( d.inventory ) ? d.inventory.filter( ( f ) => f && FISH[ f.species ] && Number.isFinite( f.kg ) ) : [];
-		// saves from before lengths were recorded
-		for ( const f of this.inventory ) if ( ! Number.isFinite( f.cm ) ) f.cm = Math.round( fishLengthCm( f.species, f.kg ) );
+		this.money = Number.isFinite( d.money ) ? Math.max( 0, d.money ) : 0;
+		this.inventory = Array.isArray( d.inventory ) ? d.inventory.filter( ( f ) => f && FISH[ f.species ] && Number.isFinite( f.kg ) && f.kg > 0 ) : [];
+		// saves from before lengths were recorded; also guard imported/corrupted items missing id or value
+		let maxSavedId = Number.isSafeInteger( d.nextId ) && d.nextId > 0 ? d.nextId : 1;
+		for ( const f of this.inventory ) {
+
+			if ( Number.isSafeInteger( f.id ) && f.id >= maxSavedId ) maxSavedId = f.id + 1;
+			if ( ! Number.isFinite( f.cm ) || f.cm <= 0 ) f.cm = Math.round( fishLengthCm( f.species, f.kg ) );
+			if ( ! Number.isFinite( f.value ) || f.value < 0 ) f.value = fishValue( f.species, f.kg );
+
+		}
+		for ( const f of this.inventory ) if ( ! Number.isSafeInteger( f.id ) || f.id <= 0 ) f.id = maxSavedId ++;
 		this.log = d.log && typeof d.log === 'object' ? d.log : {};
 		for ( const [ k, v ] of Object.entries( this.log ) ) if ( FISH[ k ] && v && v.bestKg > 0 && ! Number.isFinite( v.bestCm ) ) v.bestCm = Math.round( fishLengthCm( k, v.bestKg ) );
 		this.upgrades = defaultUpgrades();
@@ -856,7 +864,7 @@ export class GameState {
 		this.tidalForage = normalizeTidalForage( d.tidalForage );
 		if ( ! Object.hasOwn( FIELD_SUBJECTS, this.voyage.photo ) || ! this.fieldPhotos[ this.voyage.photo ] ) this.voyage.photo = 'none';
 		for ( const chapter of CHAPTERS ) if ( this.orderIndex >= chapter.end ) this.awardChapter( chapter );
-		this._nextId = Math.max( d.nextId | 0, ...this.inventory.map( ( f ) => f.id + 1 ), 1 );
+		this._nextId = Math.max( maxSavedId, 1 );
 		return true;
 
 	}

@@ -114,6 +114,7 @@ export class BoatController {
 		this.pitchSpeed = this.basePitchSpeed;
 		this.reverseFactor = 0.45; // astern thrust relative to ahead
 		this.driven = false;
+		this.fuelEmpty = false;
 		this.capsized = false;
 		this._capsizeTime = 0;
 		this._uprightTime = 0;
@@ -171,8 +172,9 @@ export class BoatController {
 
 		// the throttle lever moves with some inertia (the engine then spools after it); the rudder
 		// follows the wheel
-		this.throttleTarget = throttle;
-		this.throttle += ( throttle - this.throttle ) * ( 1 - Math.exp( - dt * 2.2 ) );
+		const effThrottle = this.fuelEmpty ? 0 : throttle;
+		this.throttleTarget = effThrottle;
+		this.throttle += ( effThrottle - this.throttle ) * ( 1 - Math.exp( - dt * 2.2 ) );
 		this.steer += ( steer - this.steer ) * ( 1 - Math.exp( - dt * 1.2 ) );
 
 	}
@@ -270,9 +272,9 @@ export class BoatController {
 
 		}
 
-		// engine: spools up after the lever (~0.9 s), a little slower down; idles while driven
-		const lever = this.driven ? Math.abs( this.throttle ) : 0;
-		const target = Math.max( lever, this.driven ? 0.15 : 0 );
+		// engine: spools up after the lever (~0.9 s), a little slower down; idles while driven (cuts out if tank dry)
+		const lever = this.driven && ! this.fuelEmpty ? Math.abs( this.throttle ) : 0;
+		const target = this.fuelEmpty ? 0 : Math.max( lever, this.driven ? 0.15 : 0 );
 		const tau = target > this.rpm ? 0.9 : 1.3;
 		this.rpm += ( target - this.rpm ) * ( 1 - Math.exp( - Math.min( dt, 0.1 ) / tau ) );
 
@@ -517,7 +519,7 @@ export class BoatController {
 
 	setCruise( on ) {
 
-		if ( ! on || this.capsized ) {
+		if ( ! on || this.capsized || this.fuelEmpty ) {
 
 			this.cruiseActive = false;
 			return false;

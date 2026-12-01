@@ -168,7 +168,7 @@ export class App {
 		if ( ! qs.has( 'noVeg' ) ) {
 
 			await progress( 0.14, '正在种植植被…' );
-			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village } );
+			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village, colliders: this.colliders } );
 			useStaticVelocity( this.vegetation.group );
 
 		}
@@ -329,7 +329,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		// WebGPU Compute Shader 2,048-fish Sardine Storm baitball + plunging seabirds in open bay
 		this.sardineStorm = new SardineStorm( { scene, terrain: this.terrainData, spray: this.spray, whaleWater: this.whale.water } );
 		// Autonomous AI maritime fishing vessels cruising harbor & offshore lanes
-		this.harborTraffic = new HarborTraffic( { scene, spray: this.spray, whaleWater: this.whale.water, colliders: this.colliders } );
+		this.harborTraffic = new HarborTraffic( { scene, spray: this.spray, whaleWater: this.whale.water, colliders: this.colliders, terrain: this.terrainData } );
 		const fullBoot = qs.has( 'bench' ) || qs.has( 'fullPrecompile' );
 		const whaleReady = fullBoot ? this.loadWhale() : null;
 

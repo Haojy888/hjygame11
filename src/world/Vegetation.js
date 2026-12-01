@@ -1,5 +1,6 @@
 import * as THREE from '../engine/index.js';
 import { G } from '../core/Globals.js';
+import { WORLD } from './WorldLayout.js';
 import { VegSite, scatterVegetation, buildGrassMask, RULES } from './vegetation/Scatter.js';
 import { VegType, LodLevel } from './vegetation/InstanceLOD.js';
 import { GrassField } from './vegetation/GrassField.js';
@@ -93,7 +94,7 @@ const CANOPY_FAR = [ 2600, 2800 ];
 
 export class Vegetation {
 
-	constructor( { scene, terrain, village = null } ) {
+	constructor( { scene, terrain, village = null, colliders = null } ) {
 
 		this.scene = scene;
 		this.terrain = terrain;
@@ -106,6 +107,23 @@ export class Vegetation {
 		this.site = site;
 		const recs = scatterVegetation( site );
 		this.records = recs;
+		if ( colliders ) {
+
+			// Solid trunk colliders for all coastal palms and walkable near-village forest trees
+			for ( const p of recs.palms ) {
+
+				colliders.addCylinder( p.x, p.z, 0.24 * p.s, p.y - 0.5, p.y + 4.5, { tag: 'palm' } );
+
+			}
+			const vc = WORLD.village.center;
+			for ( const t of recs.trees ) {
+
+				if ( t.y >= 18 || Math.hypot( t.x - vc.x, t.z - vc.z ) >= 135 ) continue;
+				colliders.addCylinder( t.x, t.z, 0.34 * t.s, t.y - 0.5, t.y + 5.0, { tag: 'tree' } );
+
+			}
+
+		}
 		const t1 = performance.now();
 		const grassMask = buildGrassMask( site );
 		this.timings = { scatter: t1 - t0, mask: performance.now() - t1 };
