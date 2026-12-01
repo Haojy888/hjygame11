@@ -279,7 +279,14 @@ assert.ok( bark.line.length > 4 );
 	hud.showBark( '乔', '夕阳把整片海都染成橘红色了。', 50 );
 	assert.equal( hud.barkEl.classList.has( 'is-on' ), true );
 	assert.match( hud.barkEl.innerHTML, /乔.*橘红色/ );
-	clearTimeout( hud._barkTimer );
+	hud.hideBark();
+	assert.equal( hud.barkEl.classList.has( 'is-on' ), false );
+	assert.equal( hud._barkTimer, null );
+
+	// .gm-bark must clear the ~42u tall .tw-prompt pill cleanly (offset >= 52u above prompt bottom)
+	const hudSrc = readFileSync( new URL( '../src/game/GameHUD.js', import.meta.url ), 'utf8' );
+	const barkOffsetMatch = hudSrc.match( /\.gm-bark\s*\{[^}]*bottom:\s*calc\(max\(calc\(72 \* var\(--tw-u\)\), 13vh\) \+ calc\((\d+) \* var\(--tw-u\)\)\)/ );
+	assert.ok( barkOffsetMatch && Number( barkOffsetMatch[ 1 ] ) >= 52, '.gm-bark sits cleanly above .tw-prompt without overlapping it' );
 
 	hud.vendor = { kind: 'shop', name: '玛尔塔', greeting: '欢迎' };
 	hud.renderShop();

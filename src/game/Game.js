@@ -525,6 +525,7 @@ export class Game {
 		const app = this.app, ui = app.ui?.ui;
 		const quiet = app.freeCam || this.worldMap?.open || ui?.helpOpen || ui?.panelOpen || ui?._photo || ui?._start
 			|| this.hud.invOpen || this.hud.standOpen || this.hud.catchOpen || this.fight || this.landing;
+		if ( quiet ) this.hud.hideBark?.();
 
 		// Deliver queued second line of two-NPC dusk banter
 		if ( this._banterQueue ) {

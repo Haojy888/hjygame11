@@ -150,11 +150,12 @@ const CSS = WORKSHOP_CSS + /* css */`
 .gm-tide-gauge.is-low b { color: #8ef2d6; }
 .gm-tide-gauge.is-high b { color: var(--tw-sun); }
 .gm-helm-warn { color: var(--tw-coral); font-weight: 600; }
-.gm-bark { position: absolute; left: 50%; bottom: calc(max(calc(72 * var(--tw-u)), 13vh) + calc(14 * var(--tw-u))); transform: translateX(-50%) translateY(8px);
-	max-width: min(560px, calc(100vw - 2 * var(--tw-edge))); padding: var(--tw-2) var(--tw-4); border-radius: 999px;
+.gm-bark { position: absolute; left: 50%; bottom: calc(max(calc(72 * var(--tw-u)), 13vh) + calc(56 * var(--tw-u))); transform: translateX(-50%) translateY(8px);
+	max-width: min(560px, calc(100vw - 2 * var(--tw-edge))); padding: var(--tw-2) var(--tw-4); border-radius: calc(20 * var(--tw-u));
 	font: 500 var(--tw-fs-sm) var(--tw-font); color: var(--tw-ink); line-height: 1.45; text-align: center;
 	opacity: 0; pointer-events: none; transition: opacity 260ms var(--tw-ease), transform 260ms var(--tw-ease); }
 .gm-bark.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+.tw-root:has(.gm-fight.is-on, .gm-catch.is-on, .gm-panel.is-open) .gm-bark { opacity: 0; }
 .gm-bark b { color: var(--tw-sun); font-weight: 600; }
 .gm-fish-ai { position: absolute; left: 50%; top: 53%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
 	padding: 4px 12px; border-radius: 999px; font: 500 var(--tw-fs-xs) var(--tw-font); color: var(--tw-ink);
@@ -488,6 +489,13 @@ export class GameHUD {
 			this._barkTimer = null;
 
 		}, ms );
+
+	}
+
+	hideBark() {
+
+		if ( this._barkTimer ) { clearTimeout( this._barkTimer ); this._barkTimer = null; }
+		this.barkEl?.classList?.remove( 'is-on' );
 
 	}
 
